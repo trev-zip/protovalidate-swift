@@ -278,6 +278,28 @@ import Testing
     #expect(m.field("struct") == .map(OrderedMap()))
   }
 
+  @Test func carriesTimestampNanosOutsideASecondIntoTheSeconds() throws {
+    func timestamp(seconds: Int64, nanos: Int64) throws -> Value {
+      let timestamp = encode {
+        $0.writeIntField(1, seconds)
+        $0.writeIntField(2, nanos)
+      }
+      return try message("example.v1.WellKnown", encode { $0.writeBytesField(1, timestamp) })
+        .field("timestamp")
+    }
+    #expect(
+      try timestamp(seconds: 1, nanos: -1)
+        == .timestamp(CELTimestamp(secondsSinceEpoch: 0, nanoseconds: 999_999_999)))
+    #expect(
+      try timestamp(seconds: 1, nanos: 1_500_000_000)
+        == .timestamp(CELTimestamp(secondsSinceEpoch: 2, nanoseconds: 500_000_000)))
+    #expect(
+      try timestamp(seconds: 0, nanos: -1_500_000_000)
+        == .timestamp(CELTimestamp(secondsSinceEpoch: -2, nanoseconds: 500_000_000)))
+    #expect(try timestamp(seconds: .max, nanos: 1_000_000_000).isError)
+    #expect(try timestamp(seconds: .min, nanos: -1).isError)
+  }
+
   @Test func anAnyOfAnUnknownTypeIsAnError() throws {
     let any = encode { $0.writeStringField(1, "type.googleapis.com/missing.Type") }
     let m = try message("example.v1.WellKnown", encode { $0.writeBytesField(5, any) })

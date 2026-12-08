@@ -172,6 +172,18 @@ import Testing
       try violations("example.v1.MessageOneof", encode { $0.writeStringField(2, "b") }).isEmpty)
   }
 
+  @Test func checksRulesThatBuildMessages() throws {
+    func built(city: String, seconds: Int64) -> [UInt8] {
+      encode {
+        $0.writeBytesField(1, encode { $0.writeStringField(1, city) })
+        $0.writeBytesField(2, encode { $0.writeIntField(1, seconds) })
+      }
+    }
+    #expect(try violations("example.v1.Built", built(city: "Oslo", seconds: 4)).isEmpty)
+    let found = try violations("example.v1.Built", built(city: "Bergen", seconds: 5))
+    #expect(Set(found.map(\.ruleID)) == ["built.address", "built.timeout"])
+  }
+
   @Test func readsNowOncePerValidation() throws {
     let future = encode { $0.writeIntField(1, 4_000_000_000) }
     let message = encode {

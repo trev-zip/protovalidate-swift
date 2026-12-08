@@ -1,5 +1,5 @@
-// The protobuf wire format, written: just enough to encode violations and the conformance
-// harness's responses.
+// The protobuf wire format, written: just enough to encode violations, the conformance harness's
+// responses and the messages CEL expressions build.
 
 /// A writer of the protobuf wire format.
 public struct WireWriter: Sendable {
@@ -68,6 +68,14 @@ public struct WireWriter: Sendable {
   /// Writes a string field.
   public mutating func writeStringField(_ number: Int32, _ value: String) {
     writeBytesField(number, value.utf8)
+  }
+
+  /// Writes a group: its start tag, the encoding of its fields and its end tag.
+  public mutating func writeGroupField<C: Collection>(_ number: Int32, _ contents: C)
+  where C.Element == UInt8 {
+    writeTag(number, .startGroup)
+    bytes.append(contentsOf: contents)
+    writeTag(number, .endGroup)
   }
 
   /// Writes an embedded message field whose encoding `body` writes.

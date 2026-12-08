@@ -42,6 +42,14 @@ final class DescriptorPool: Sendable {
           extensions[x.extendee ?? "", default: []].append(field)
         }
       }
+      // The well-known types a message literal may build, if the set lacks their files.
+      let builtIn = WellKnown.builtInTypes()
+      for e in builtIn.enums where enums[e.fullName] == nil {
+        enums[e.fullName] = e
+      }
+      for m in builtIn.messages where messages[m.fullName] == nil {
+        messages[m.fullName] = m
+      }
       self.messages = messages
       self.enums = enums
       self.extensions = extensions

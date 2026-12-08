@@ -52,7 +52,7 @@ struct PoolTypeProvider: TypeProvider {
   }
 
   func newValue(_ structType: String, fields: [String: Value]) -> Value {
-    .error(EvalError("creating messages is not supported: \(structType)"))
+    MessageBuilder(pool: pool).build(structType, fields)
   }
 }
 

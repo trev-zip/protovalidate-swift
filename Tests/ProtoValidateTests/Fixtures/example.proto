@@ -127,3 +127,18 @@ message MessageOneof {
   string a = 1;
   string b = 2;
 }
+
+// Rules that build messages to compare fields with.
+message Built {
+  option (buf.validate.message).cel = {
+    id: "built.address"
+    message: "address must be in Oslo"
+    expression: "!has(this.address) || this.address == example.v1.Address{city: 'Oslo'}"
+  };
+  Address address = 1;
+  google.protobuf.Duration timeout = 2 [(buf.validate.field).cel = {
+    id: "built.timeout"
+    message: "timeout must be under 5s"
+    expression: "this < google.protobuf.Duration{seconds: 5}"
+  }];
+}

@@ -6,32 +6,126 @@ enum WellKnown {
   static let any = "google.protobuf.Any"
   static let timestamp = "google.protobuf.Timestamp"
   static let duration = "google.protobuf.Duration"
+  static let value = "google.protobuf.Value"
+  static let `struct` = "google.protobuf.Struct"
+  static let listValue = "google.protobuf.ListValue"
+  static let nullValue = "google.protobuf.NullValue"
+
+  static let boolValue = "google.protobuf.BoolValue"
+  static let bytesValue = "google.protobuf.BytesValue"
+  static let doubleValue = "google.protobuf.DoubleValue"
+  static let floatValue = "google.protobuf.FloatValue"
+  static let int32Value = "google.protobuf.Int32Value"
+  static let int64Value = "google.protobuf.Int64Value"
+  static let stringValue = "google.protobuf.StringValue"
+  static let uint32Value = "google.protobuf.UInt32Value"
+  static let uint64Value = "google.protobuf.UInt64Value"
+
+  /// The wrappers, by full name, and the types they wrap.
+  static let wrappers: [String: FieldType] = [
+    boolValue: .bool, bytesValue: .bytes, doubleValue: .double, floatValue: .float,
+    int32Value: .int32, int64Value: .int64, stringValue: .string, uint32Value: .uint32,
+    uint64Value: .uint64,
+  ]
 
   /// The type a wrapper wraps, by its full name.
   static func wrapperType(_ name: String) -> FieldType? {
-    switch name {
-    case "google.protobuf.BoolValue": .bool
-    case "google.protobuf.BytesValue": .bytes
-    case "google.protobuf.DoubleValue": .double
-    case "google.protobuf.FloatValue": .float
-    case "google.protobuf.Int32Value": .int32
-    case "google.protobuf.Int64Value": .int64
-    case "google.protobuf.StringValue": .string
-    case "google.protobuf.UInt32Value": .uint32
-    case "google.protobuf.UInt64Value": .uint64
-    default: nil
-    }
+    wrappers[name]
   }
 
   /// Whether a type is one that CEL has a value of its own for.
   static func isWellKnown(_ name: String) -> Bool {
     switch name {
-    case any, timestamp, duration, "google.protobuf.Value", "google.protobuf.Struct",
-      "google.protobuf.ListValue":
+    case any, timestamp, duration, value, `struct`, listValue:
       true
     default:
       wrapperType(name) != nil
     }
+  }
+}
+
+extension WellKnown {
+  /// The well-known types CEL has values of its own for, as google/protobuf's protos declare them,
+  /// for a descriptor set that lacks their files: a message literal may build them all the same.
+  static func builtInTypes() -> (messages: [MessageDescriptor], enums: [EnumDescriptor]) {
+    func field(
+      _ message: String, _ name: String, _ number: Int32, _ kind: FieldKind,
+      repeated: Bool = false, oneof: Int? = nil
+    ) -> FieldDescriptor {
+      let type: FieldType
+      let defaultValue: Value
+      switch kind {
+      case .scalar(let scalar):
+        type = scalar
+        defaultValue = zeroValue(scalar)
+      case .enumeration:
+        type = .enum
+        defaultValue = .int(0)
+      case .message, .map:
+        type = .message
+        defaultValue = .null
+      }
+      // The files are proto3: only message fields and oneof members track presence.
+      return FieldDescriptor(
+        name: name, fullName: nil, qualifiedName: "\(message).\(name)", number: number,
+        type: type, kind: kind, isRepeated: repeated,
+        hasPresence: !repeated && (type == .message || oneof != nil),
+        validatesUTF8: type == .string, oneofIndex: oneof, options: [],
+        defaultValue: defaultValue)
+    }
+    func message(
+      _ name: String, _ fields: [FieldDescriptor], oneofs: [OneofDescriptor] = [],
+      isMapEntry: Bool = false
+    ) -> MessageDescriptor {
+      MessageDescriptor(
+        fullName: name, fields: fields, oneofs: oneofs, isMapEntry: isMapEntry, options: [])
+    }
+
+    var messages = [
+      message(
+        any, [field(any, "type_url", 1, .scalar(.string)), field(any, "value", 2, .scalar(.bytes))])
+    ]
+    for name in [timestamp, duration] {
+      messages.append(
+        message(
+          name,
+          [field(name, "seconds", 1, .scalar(.int64)), field(name, "nanos", 2, .scalar(.int32))]))
+    }
+    for (name, wrapped) in wrappers.sorted(by: { $0.key < $1.key }) {
+      messages.append(message(name, [field(name, "value", 1, .scalar(wrapped))]))
+    }
+
+    let structType = `struct`
+    let entry = "\(structType).FieldsEntry"
+    let list = listValue
+    let key = field(entry, "key", 1, .scalar(.string))
+    let entryValue = field(entry, "value", 2, .message(value))
+    messages.append(message(entry, [key, entryValue], isMapEntry: true))
+    messages.append(
+      message(
+        structType,
+        [field(structType, "fields", 1, .map(key: key, value: entryValue), repeated: true)]))
+    let kinds = [
+      field(value, "null_value", 1, .enumeration(nullValue), oneof: 0),
+      field(value, "number_value", 2, .scalar(.double), oneof: 0),
+      field(value, "string_value", 3, .scalar(.string), oneof: 0),
+      field(value, "bool_value", 4, .scalar(.bool), oneof: 0),
+      field(value, "struct_value", 5, .message(structType), oneof: 0),
+      field(value, "list_value", 6, .message(list), oneof: 0),
+    ]
+    messages.append(
+      message(
+        value, kinds,
+        oneofs: [
+          OneofDescriptor(
+            name: "kind", options: [], fieldNames: kinds.map(\.name), isSynthetic: false)
+        ]))
+    messages.append(message(list, [field(list, "values", 1, .message(value), repeated: true)]))
+
+    let enums = [
+      EnumDescriptor(fullName: nullValue, values: [("NULL_VALUE", 0)], isClosed: false)
+    ]
+    return (messages, enums)
   }
 }
 
@@ -40,19 +134,32 @@ extension FieldDecoder {
   func wellKnownValue(_ type: String, _ bytes: ArraySlice<UInt8>) throws(WireError) -> Value? {
     switch type {
     case WellKnown.timestamp:
+      // Nanos outside a second carry into the seconds, as Go's time.Unix carries them.
       let (seconds, nanos) = try secondsAndNanos(bytes)
-      return .timestamp(CELTimestamp(secondsSinceEpoch: seconds, nanoseconds: nanos))
+      let nanosPerSecond: Int32 = 1_000_000_000
+      var carry = Int64(nanos / nanosPerSecond)
+      var nanosOfSecond = nanos % nanosPerSecond
+      if nanosOfSecond < 0 {
+        carry -= 1
+        nanosOfSecond += nanosPerSecond
+      }
+      let (secondsSinceEpoch, overflow) = seconds.addingReportingOverflow(carry)
+      if overflow {
+        throw WireError("timestamp out of range")
+      }
+      return .timestamp(
+        CELTimestamp(secondsSinceEpoch: secondsSinceEpoch, nanoseconds: nanosOfSecond))
     case WellKnown.duration:
       let (seconds, nanos) = try secondsAndNanos(bytes)
       guard let duration = CELDuration(seconds: seconds, nanoseconds: Int64(nanos)) else {
         throw WireError("duration out of range")
       }
       return .duration(duration)
-    case "google.protobuf.Value":
+    case WellKnown.value:
       return try jsonValue(bytes)
-    case "google.protobuf.Struct":
+    case WellKnown.struct:
       return try structValue(bytes)
-    case "google.protobuf.ListValue":
+    case WellKnown.listValue:
       return try listValue(bytes)
     case WellKnown.any:
       return try unpack(bytes)
@@ -61,7 +168,7 @@ extension FieldDecoder {
       let index = try FieldIndex(bytes)
       guard let last = index.occurrences(of: 1).last else { return zeroValue(wrapped) }
       // The wrappers are proto3, so StringValue's value must be valid UTF-8.
-      let utf8Field = wrapped == .string ? "google.protobuf.StringValue.value" : nil
+      let utf8Field = wrapped == .string ? "\(WellKnown.stringValue).value" : nil
       return try scalar(wrapped, last, in: bytes, utf8Field: utf8Field)
     }
   }

@@ -171,11 +171,11 @@ struct FieldDecoder {
   /// The value of an unset message field.
   func unsetMessage(_ type: String) -> Value {
     switch type {
-    case "google.protobuf.Timestamp": return .timestamp(CELTimestamp(secondsSinceEpoch: 0))
-    case "google.protobuf.Duration": return .duration(CELDuration(nanoseconds: 0))
-    case "google.protobuf.Value", "google.protobuf.Any": return .null
-    case "google.protobuf.Struct": return .map(OrderedMap())
-    case "google.protobuf.ListValue": return .list(ArrayList())
+    case WellKnown.timestamp: return .timestamp(CELTimestamp(secondsSinceEpoch: 0))
+    case WellKnown.duration: return .duration(CELDuration(nanoseconds: 0))
+    case WellKnown.value, WellKnown.any: return .null
+    case WellKnown.struct: return .map(OrderedMap())
+    case WellKnown.listValue: return .list(ArrayList())
     default:
       if WellKnown.wrapperType(type) != nil {
         return .null
