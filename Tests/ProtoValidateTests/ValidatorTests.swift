@@ -123,12 +123,10 @@ import Testing
   @Test func failsStringsThatMustBeUTF8AndAreNot() throws {
     let compiled = try fixtureValidator.compile("example.v1.User")
     let name = encode { $0.writeBytesField(1, [0x61, 0xff]) }
-    // The message's rule reads the name first.
-    let error = #expect(throws: RuntimeError.self) { try compiled.validate(name) }
-    #expect(
-      error?.message
-        == "error evaluating user.name_not_email: string field example.v1.User.name contains invalid UTF-8"
-    )
+    // Before any rule reads it.
+    #expect(throws: RuntimeError("string field example.v1.User.name contains invalid UTF-8")) {
+      try compiled.validate(name)
+    }
     let key = encode {
       $0.writeStringField(1, "ana")
       $0.writeBytesField(
@@ -217,9 +215,176 @@ import Testing
     #expect(!(try fixtureValidator.compile("example.v1.Bundle").hasRules))
   }
 
-  @Test func passesMessagesOfTypesWithoutRulesWithoutDecodingThem() throws {
-    // Not a valid encoding, which a type with rules would refuse.
-    try fixtureValidator.compile("example.v1.NoRules").validate([0xff])
+  @Test func failsStringsThatMustBeUTF8AndThatNoRuleReads() throws {
+    let invalid: [UInt8] = [0x61, 0xff]
+    let checked = try fixtureValidator.compile("example.v1.Checked")
+    // A string field without rules, in a type with them.
+    #expect(throws: RuntimeError("string field example.v1.Checked.note contains invalid UTF-8")) {
+      try checked.validate(encode { $0.writeBytesField(2, invalid) })
+    }
+    // A string in a message that no rule visits; the rule's violation is not reported, as a
+    // parser would refuse the message before it could be validated.
+    let leaf = encode { $0.writeBytesField(1, invalid) }
+    #expect(throws: RuntimeError("string field example.v1.Leaf.text contains invalid UTF-8")) {
+      try checked.validate(
+        encode {
+          $0.writeIntField(1, -1)
+          $0.writeBytesField(
+            3,
+            encode {
+              $0.writeBytesField(
+                2,
+                encode {
+                  $0.writeIntField(1, 1)
+                  $0.writeBytesField(2, leaf)
+                })
+            })
+        })
+    }
+    // A oneof member that the oneof's rule tests only for presence.
+    #expect(throws: RuntimeError("string field example.v1.Choices.text contains invalid UTF-8")) {
+      try fixtureValidator.compile("example.v1.Choices").validate(
+        encode { $0.writeBytesField(1, invalid) })
+    }
+  }
+
+  @Test func failsStringsThatMustBeUTF8InTypesWithoutRules() throws {
+    let invalid: [UInt8] = [0x61, 0xff]
+    let container = try fixtureValidator.compile("example.v1.Container")
+    #expect(!container.hasRules)
+    let leaf = encode { $0.writeBytesField(1, invalid) }
+    let entry = encode {
+      $0.writeIntField(1, 1)
+      $0.writeBytesField(2, leaf)
+    }
+    let group = encode {
+      $0.writeTag(1, .startGroup)
+      $0.writeBytesField(1, invalid)
+      $0.writeTag(1, .endGroup)
+    }
+    let remark = encode { $0.writeBytesField(100, invalid) }
+    let cases: [([UInt8], String)] = [
+      (group, "example.v1.Leaf.text"),
+      (encode { $0.writeBytesField(2, entry) }, "example.v1.Leaf.text"),
+      (remark, "example.v1.remark"),
+      // However deep.
+      (
+        encode { $0.writeBytesField(3, encode { $0.writeBytesField(3, remark) }) },
+        "example.v1.remark"
+      ),
+    ]
+    for (bytes, field) in cases {
+      #expect(throws: RuntimeError("string field \(field) contains invalid UTF-8")) {
+        try container.validate(bytes)
+      }
+    }
+    #expect(
+      throws: RuntimeError("string field example.v1.NoRules.anything contains invalid UTF-8")
+    ) {
+      try fixtureValidator.compile("example.v1.Bundle").validate(
+        encode { $0.writeBytesField(3, encode { $0.writeBytesField(2, leaf) }) })
+    }
+    // The well-known types are proto3, and the descriptor set has their files.
+    let wellKnown = try fixtureValidator.compile("example.v1.WellKnown")
+    let structValue = encode {
+      $0.writeBytesField(
+        1,
+        encode {
+          $0.writeBytesField(1, invalid)
+          $0.writeBytesField(2, encode { $0.writeBoolField(4, true) })
+        })
+    }
+    let wellKnownCases: [([UInt8], String)] = [
+      (encode { $0.writeBytesField(4, leaf) }, "google.protobuf.StringValue.value"),
+      (encode { $0.writeBytesField(5, leaf) }, "google.protobuf.Any.type_url"),
+      (encode { $0.writeBytesField(6, structValue) }, "google.protobuf.Struct.FieldsEntry.key"),
+      (
+        encode {
+          $0.writeBytesField(
+            8, encode { $0.writeBytesField(1, encode { $0.writeBytesField(3, invalid) }) })
+        },
+        "google.protobuf.Value.string_value"
+      ),
+    ]
+    for (bytes, field) in wellKnownCases {
+      #expect(throws: RuntimeError("string field \(field) contains invalid UTF-8")) {
+        try wellKnown.validate(bytes)
+      }
+    }
+  }
+
+  @Test func passesWhatProtobufKeepsAsUnknownFields() throws {
+    let invalid: [UInt8] = [0x61, 0xff]
+    let container = try fixtureValidator.compile("example.v1.Container")
+    // Fields with another wire type than their own, and fields the type does not declare.
+    try container.validate(
+      encode {
+        $0.writeBytesField(1, encode { $0.writeBytesField(1, invalid) })
+        $0.writeIntField(100, 1)
+        $0.writeBytesField(99, invalid)
+      })
+    // Strings that need not be valid UTF-8.
+    try fixtureValidator.compile("example.v1.Edition").validate(
+      encode {
+        $0.writeBytesField(2, invalid)
+        $0.writeBytesField(4, encode { $0.writeBytesField(1, invalid) })
+      })
+    // An Any's value is not parsed.
+    try fixtureValidator.compile("example.v1.WellKnown").validate(
+      encode {
+        $0.writeBytesField(
+          5,
+          encode {
+            $0.writeStringField(1, "type.googleapis.com/example.v1.Leaf")
+            $0.writeBytesField(2, encode { $0.writeBytesField(1, invalid) })
+          })
+      })
+  }
+
+  @Test func failsMalformedDataWhereTheUTF8CheckReadsIt() throws {
+    let container = try fixtureValidator.compile("example.v1.Container")
+    // A child whose string claims more bytes than it has.
+    let truncated = encode { $0.writeBytesField(3, [0x0A, 0x05, 0x61]) }
+    #expect(throws: RuntimeError("truncated message")) { try container.validate(truncated) }
+    #expect(throws: RuntimeError("truncated message")) {
+      try fixtureValidator.compile("example.v1.Checked").validate(
+        encode { $0.writeBytesField(3, truncated) })
+    }
+    // Groups nested deeper than the call stack could recurse: unclosed, and closed, in the
+    // delimited field, where Leaf's string field has the wrong wire type and is skipped.
+    let depth = 200_000
+    let unclosed = [UInt8](repeating: 0x0B, count: depth)
+    #expect(throws: RuntimeError("truncated message")) { try container.validate(unclosed) }
+    try container.validate(unclosed + [UInt8](repeating: 0x0C, count: depth))
+    // Children nested deeper than the call stack could recurse, the innermost with an invalid
+    // string: each level's tag and length, written from the innermost out, then the string.
+    let innermost = encode { $0.writeBytesField(100, [0xff]) }
+    var headers: [[UInt8]] = []
+    var length = innermost.count
+    for _ in 0..<depth {
+      let header = encode {
+        $0.writeTag(3, .lengthDelimited)
+        $0.writeVarint(UInt64(length))
+      }
+      headers.append(header)
+      length += header.count
+    }
+    let nested = headers.reversed().flatMap { $0 } + innermost
+    #expect(throws: RuntimeError("string field example.v1.remark contains invalid UTF-8")) {
+      try container.validate(nested)
+    }
+    // Messages that cannot hold such a string are not read.
+    try fixtureValidator.compile("example.v1.WellKnown").validate(
+      encode { $0.writeBytesField(1, [0xff]) })
+  }
+
+  @Test func passesMessagesOfTypesWithoutRulesOrUTF8StringsWithoutDecodingThem() throws {
+    // Not a valid encoding, which a type with rules or with strings that must be UTF-8 would
+    // refuse. Legacy's strings are proto2.
+    try fixtureValidator.compile("example.v1.Legacy").validate([0xff])
+    #expect(throws: RuntimeError.self) {
+      try fixtureValidator.compile("example.v1.NoRules").validate([0xff])
+    }
     #expect(throws: RuntimeError.self) {
       try fixtureValidator.compile("example.v1.User").validate([0xff])
     }

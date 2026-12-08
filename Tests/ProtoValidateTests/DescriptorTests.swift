@@ -52,6 +52,25 @@ import Testing
     }
   }
 
+  @Test func findsTheTypesThatCanHoldStringsThatMustBeUTF8() throws {
+    let holding = Set(fixturePool.utf8Plan.types.keys)
+    // In their own fields, a map, a group, an extension, or a type they contain, however deep.
+    for name in [
+      "example.v1.User", "example.v1.Scalars", "example.v1.Edition", "example.v1.Leaf",
+      "example.v1.Container", "example.v1.Checked", "example.v1.Bundle", "example.v1.WellKnown",
+      "google.protobuf.Any", "google.protobuf.Value", "google.protobuf.ListValue",
+    ] {
+      #expect(holding.contains(name), "\(name)")
+    }
+    // proto2 strings, and types without strings.
+    for name in [
+      "example.v1.Legacy", "example.v1.LegacyRules", "google.protobuf.Timestamp",
+      "google.protobuf.Int64Value",
+    ] {
+      #expect(!holding.contains(name), "\(name)")
+    }
+  }
+
   @Test func resolvesMapsToTheirEntries() throws {
     let scalars = try #require(fixturePool.message("example.v1.Scalars"))
     guard case .map(let key, let value) = scalars.fieldsByName["m_bool"]!.kind else {

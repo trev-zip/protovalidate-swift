@@ -193,7 +193,7 @@ func decodeString(_ bytes: ArraySlice<UInt8>, utf8Field: String?) throws(WireErr
     return String(decoding: bytes, as: UTF8.self)
   }
   guard let text = String(validating: bytes, as: UTF8.self) else {
-    throw WireError("string field \(utf8Field) contains invalid UTF-8")
+    throw invalidUTF8(utf8Field)
   }
   return text
 }

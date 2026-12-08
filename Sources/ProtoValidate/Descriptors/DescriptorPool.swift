@@ -13,6 +13,9 @@ final class DescriptorPool: Sendable {
   let enums: [String: EnumDescriptor]
   /// Extensions by the full name of the message they extend.
   let extensions: [String: [FieldDescriptor]]
+  /// What checking the strings that must be valid UTF-8 does with each field of the messages that
+  /// can hold one.
+  let utf8Plan: UTF8Plan
 
   /// The types of an encoded `FileDescriptorSet`.
   init(descriptorSet: ArraySlice<UInt8>) throws(DescriptorSetError) {
@@ -53,6 +56,7 @@ final class DescriptorPool: Sendable {
       self.messages = messages
       self.enums = enums
       self.extensions = extensions
+      utf8Plan = UTF8Plan(messages: messages, extensions: extensions)
     } catch let error as WireError {
       throw DescriptorSetError("invalid FileDescriptorSet: \(error.message)")
     } catch let error as DescriptorSetError {

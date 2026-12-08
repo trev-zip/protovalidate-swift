@@ -14,3 +14,28 @@ message Edition {
   map<string, string> verified_map = 3;
   map<string, string> unverified_map = 4 [features.utf8_validation = NONE];
 }
+
+message Leaf {
+  string text = 1;
+}
+
+// A type without rules, whose strings must be valid UTF-8 however they are nested: in a delimited
+// message, a map value, a message it contains and an extension.
+message Container {
+  Leaf delimited = 1 [features.message_encoding = DELIMITED];
+  map<int32, Leaf> leaves = 2;
+  repeated Container children = 3;
+
+  extensions 100 to 199;
+}
+
+extend Container {
+  string remark = 100;
+}
+
+// A type with a rule that reads none of its strings, which must be valid UTF-8 all the same.
+message Checked {
+  int32 count = 1 [(buf.validate.field).int32.gte = 0];
+  string note = 2;
+  Container container = 3;
+}

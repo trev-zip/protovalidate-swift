@@ -8,7 +8,8 @@ internal import Synchronization
 /// Messages are described by a `FileDescriptorSet` that includes `buf/validate/validate.proto`
 /// (`protoc --include_imports --descriptor_set_out`, or `buf build -o`), so any protobuf library's
 /// messages can be checked. A message type's rules are compiled once, the first time it is seen,
-/// and checking a message decodes only the fields its rules read.
+/// and checking a message decodes only the fields its rules read. Every string a message holds that
+/// must be valid UTF-8 is checked for it all the same, as protobuf checks it when it parses.
 ///
 /// ```swift
 /// let validator = try Validator(descriptorSet: bytes)
@@ -49,7 +50,9 @@ public final class Validator: Sendable {
       throw CompilationError("unknown message type: \(typeName)")
     }
     let plans = Compiler(pool: pool, environments: environments).compile(descriptor)
-    let type = CompiledType(typeName: typeName, descriptor: descriptor, plans: plans, pool: pool)
+    let type = CompiledType(
+      typeName: typeName, descriptor: descriptor, plans: plans, pool: pool,
+      utf8Node: pool.utf8Plan.types[typeName])
     return compiled.withLock { cache in
       if let raced = cache[typeName] {
         return raced
@@ -62,8 +65,8 @@ public final class Validator: Sendable {
   /// Checks an encoded message of the type `typeName`, compiling its rules the first time.
   ///
   /// - Throws: ``ValidationError`` with the rules the message breaks, ``CompilationError`` if its
-  ///   rules cannot be compiled, or ``RuntimeError`` if they cannot be evaluated or the message
-  ///   cannot be decoded.
+  ///   rules cannot be compiled, or ``RuntimeError`` if they cannot be evaluated, the message
+  ///   cannot be decoded, or a string it holds that must be valid UTF-8 is not.
   public func validate(_ typeName: String, _ encoded: [UInt8]) throws {
     try compile(typeName).validate(encoded)
   }
@@ -76,38 +79,65 @@ public struct CompiledType: Sendable {
   let descriptor: MessageDescriptor
   let plans: Plans
   let pool: DescriptorPool
+  /// The type's node in the pool's ``UTF8Plan``, if its messages can hold a string that must be
+  /// valid UTF-8, as proto3 strings and editions strings with `utf8_validation = VERIFY` must.
+  let utf8Node: Int?
 
-  /// Whether the type has any rules to check, its own or those of the types it contains. Without
-  /// any, ``validate(_:)-(ArraySlice<UInt8>)`` passes every message without decoding it, so a caller
-  /// can skip checking the type's messages altogether. A rule that cannot be compiled is a rule to
-  /// check, as it fails the messages that reach it.
+  /// Whether the type has any rules to check, its own or those of the types it contains. A rule
+  /// that cannot be compiled is a rule to check, as it fails the messages that reach it.
+  ///
+  /// Without any, ``validate(_:)-(ArraySlice<UInt8>)`` checks only that the strings a message holds
+  /// that must be valid UTF-8 are, as protobuf checks them when it parses, and passes a message of
+  /// a type that can hold none without reading it. A caller that has parsed a message with such a
+  /// parser can skip checking the messages of a type without rules.
   public var hasRules: Bool {
     !plans.messages[0].isEmpty
   }
 
   /// Checks an encoded message of the type.
   ///
+  /// Every string the message holds that must be valid UTF-8 is checked, whether or not a rule
+  /// reads it, so the message fails as protobuf fails to parse it. Other malformed wire data fails
+  /// only where it is read.
+  ///
   /// - Throws: ``ValidationError`` with the rules the message breaks, ``CompilationError`` if its
-  ///   rules cannot be compiled, or ``RuntimeError`` if they cannot be evaluated or the message
-  ///   cannot be decoded.
+  ///   rules cannot be compiled, or ``RuntimeError`` if they cannot be evaluated, the message
+  ///   cannot be decoded, or a string it holds that must be valid UTF-8 is not.
   public func validate(_ encoded: [UInt8]) throws {
     try validate(encoded[...])
   }
 
   /// Checks an encoded message of the type.
   ///
+  /// Every string the message holds that must be valid UTF-8 is checked, whether or not a rule
+  /// reads it, so the message fails as protobuf fails to parse it. Other malformed wire data fails
+  /// only where it is read.
+  ///
   /// - Throws: ``ValidationError`` with the rules the message breaks, ``CompilationError`` if its
-  ///   rules cannot be compiled, or ``RuntimeError`` if they cannot be evaluated or the message
-  ///   cannot be decoded.
+  ///   rules cannot be compiled, or ``RuntimeError`` if they cannot be evaluated, the message
+  ///   cannot be decoded, or a string it holds that must be valid UTF-8 is not.
   public func validate(_ encoded: ArraySlice<UInt8>) throws {
     try validate(encoded, now: NowClock())
   }
 
   func validate(_ encoded: ArraySlice<UInt8>, now: NowClock) throws {
-    guard hasRules else { return }
+    let check = UTF8Check(plan: pool.utf8Plan)
+    guard hasRules else {
+      guard let utf8Node else { return }
+      do {
+        try check.check(encoded, node: utf8Node)
+      } catch {
+        throw RuntimeError(error.message)
+      }
+      return
+    }
     let message: MessageValue
     do {
       message = try MessageValue(pool: pool, descriptor: descriptor, bytes: encoded)
+      // Before the rules, as a parser refuses the message before it can be validated.
+      if let utf8Node {
+        try check.check(message, node: utf8Node)
+      }
     } catch {
       throw RuntimeError(error.message)
     }

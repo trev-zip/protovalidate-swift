@@ -124,20 +124,35 @@ public struct WireReader: Sendable {
   }
 
   /// Moves past a group's contents and its end tag, and returns the contents' range.
+  ///
+  /// The groups nested in it are tracked on a stack rather than skipped by recursion, so that
+  /// however deeply groups nest, reading them does not overflow the call stack.
   mutating func skipGroup(number: Int32) throws(WireError) -> Range<Int> {
     let start = position
+    var open: [UInt64] = [UInt64(number)]
     while true {
       guard !isAtEnd else { throw .truncated }
       let tagStart = position
       let tag = try readVarint()
-      if tag & 7 == UInt64(WireType.endGroup.rawValue) {
-        guard tag >> 3 == UInt64(number) else {
+      switch tag & 7 {
+      case UInt64(WireType.endGroup.rawValue):
+        guard tag >> 3 == open.removeLast() else {
           throw WireError("mismatched end group tag")
         }
-        return start..<tagStart
+        if open.isEmpty {
+          return start..<tagStart
+        }
+      case UInt64(WireType.startGroup.rawValue):
+        let nested = tag >> 3
+        guard nested >= 1, nested <= 536_870_911 else {
+          throw WireError("invalid field number \(nested)")
+        }
+        open.append(nested)
+      default:
+        // Not a group, so reading it does not come back here.
+        position = tagStart
+        _ = try readField()
       }
-      position = tagStart
-      _ = try readField()
     }
   }
 
