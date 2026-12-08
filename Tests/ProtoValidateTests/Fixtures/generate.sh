@@ -5,4 +5,4 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 protoc --include_imports --descriptor_set_out="${1:-fixtures.binpb}" -I . \
-  -I "$PROTOVALIDATE/proto/protovalidate" example.proto legacy.proto
+  -I "$PROTOVALIDATE/proto/protovalidate" example.proto legacy.proto editions.proto

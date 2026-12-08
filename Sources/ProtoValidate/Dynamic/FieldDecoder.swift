@@ -61,13 +61,14 @@ struct FieldDecoder {
     _ field: FieldDescriptor, _ type: FieldType, _ occurrences: ArraySlice<RawField>,
     in bytes: ArraySlice<UInt8>
   ) throws(WireError) -> Value {
+    let utf8Field = field.validatesUTF8 ? field.qualifiedName : nil
     if field.isRepeated {
       var values: [Value] = []
       for occurrence in occurrences {
         if occurrence.wireType == .lengthDelimited && type.isPackable {
           try packed(type, try occurrence.payload(in: bytes), into: &values)
         } else {
-          values.append(try scalar(type, occurrence, in: bytes))
+          values.append(try scalar(type, occurrence, in: bytes, utf8Field: utf8Field))
         }
       }
       return .list(ArrayList(values))
@@ -75,7 +76,7 @@ struct FieldDecoder {
     guard let last = occurrences.last else {
       return field.defaultValue
     }
-    return try scalar(type, last, in: bytes)
+    return try scalar(type, last, in: bytes, utf8Field: utf8Field)
   }
 
   /// The values of a packed repeated field's payload.
@@ -104,10 +105,12 @@ struct FieldDecoder {
     }
   }
 
-  /// A scalar's value.
-  func scalar(_ type: FieldType, _ raw: RawField, in bytes: ArraySlice<UInt8>) throws(WireError)
-    -> Value
-  {
+  /// A scalar's value. A string is decoded strictly, failing on invalid UTF-8, when `utf8Field`
+  /// names the field that must hold it, and with each invalid sequence replaced by U+FFFD otherwise,
+  /// as protobuf reads proto2 strings.
+  func scalar(
+    _ type: FieldType, _ raw: RawField, in bytes: ArraySlice<UInt8>, utf8Field: String? = nil
+  ) throws(WireError) -> Value {
     switch type {
     case .double:
       return .double(Double(bitPattern: try raw.fixed64(in: bytes)))
@@ -137,7 +140,7 @@ struct FieldDecoder {
     case .bool:
       return .bool(try varint(raw, bytes) != 0)
     case .string:
-      return .string(String(decoding: try raw.payload(in: bytes), as: UTF8.self))
+      return .string(try decodeString(try raw.payload(in: bytes), utf8Field: utf8Field))
     case .bytes:
       return .bytes(Array(try raw.payload(in: bytes)))
     case .group, .message:
@@ -181,4 +184,16 @@ struct FieldDecoder {
       return .object(MessageValue(empty: descriptor, pool: pool))
     }
   }
+}
+
+/// The text of a string's bytes: decoded strictly, failing on invalid UTF-8, when `utf8Field` names
+/// the field that must hold valid UTF-8, and with each invalid sequence replaced by U+FFFD otherwise.
+func decodeString(_ bytes: ArraySlice<UInt8>, utf8Field: String?) throws(WireError) -> String {
+  guard let utf8Field else {
+    return String(decoding: bytes, as: UTF8.self)
+  }
+  guard let text = String(validating: bytes, as: UTF8.self) else {
+    throw WireError("string field \(utf8Field) contains invalid UTF-8")
+  }
+  return text
 }

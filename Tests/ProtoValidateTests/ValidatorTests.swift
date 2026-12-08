@@ -120,6 +120,44 @@ import Testing
     #expect(found[2].rule.map(\.fieldName) == ["any", "in"])
   }
 
+  @Test func failsStringsThatMustBeUTF8AndAreNot() throws {
+    let compiled = try fixtureValidator.compile("example.v1.User")
+    let name = encode { $0.writeBytesField(1, [0x61, 0xff]) }
+    // The message's rule reads the name first.
+    let error = #expect(throws: RuntimeError.self) { try compiled.validate(name) }
+    #expect(
+      error?.message
+        == "error evaluating user.name_not_email: string field example.v1.User.name contains invalid UTF-8"
+    )
+    let key = encode {
+      $0.writeStringField(1, "ana")
+      $0.writeBytesField(
+        4,
+        encode {
+          $0.writeBytesField(1, [0xff])
+          $0.writeIntField(2, 1)
+        })
+    }
+    #expect(
+      throws: RuntimeError("string field example.v1.User.ScoresEntry.key contains invalid UTF-8")
+    ) { try compiled.validate(key) }
+    #expect(throws: RuntimeError.self) {
+      try fixtureValidator.compile("example.v1.Edition").validate(
+        encode { $0.writeBytesField(1, [0xff]) })
+    }
+  }
+
+  @Test func checksStringsThatNeedNotBeUTF8WithInvalidUTF8Replaced() throws {
+    // "a\u{FFFD}bc" is four characters, one more than max_len allows.
+    let long: [UInt8] = [0x61, 0xff, 0x62, 0x63]
+    let legacy = try violations("example.v1.LegacyRules", encode { $0.writeBytesField(1, long) })
+    #expect(legacy.map(\.ruleID) == ["string.max_len"])
+    let edition = try violations("example.v1.Edition", encode { $0.writeBytesField(2, long) })
+    #expect(edition.map(\.ruleID) == ["string.max_len"])
+    #expect(
+      try violations("example.v1.LegacyRules", encode { $0.writeBytesField(1, [0xff]) }).isEmpty)
+  }
+
   @Test func checksMessageOneofRules() throws {
     let both = try violations(
       "example.v1.MessageOneof",

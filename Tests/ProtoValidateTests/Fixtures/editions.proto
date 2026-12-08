@@ -1,0 +1,16 @@
+edition = "2023";
+
+package example.v1;
+
+import "buf/validate/validate.proto";
+
+// Editions: strings are valid UTF-8 unless their utf8_validation is NONE.
+message Edition {
+  string verified = 1 [(buf.validate.field).string.max_len = 3];
+  string unverified = 2 [
+    features.utf8_validation = NONE,
+    (buf.validate.field).string.max_len = 3
+  ];
+  map<string, string> verified_map = 3;
+  map<string, string> unverified_map = 4 [features.utf8_validation = NONE];
+}

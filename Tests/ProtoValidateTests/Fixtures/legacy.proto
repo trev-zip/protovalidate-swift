@@ -2,6 +2,8 @@ syntax = "proto2";
 
 package example.v1;
 
+import "buf/validate/validate.proto";
+
 // proto2: defaults, closed enums, groups and extensions.
 message Legacy {
   optional int32 count = 1 [default = 7];
@@ -24,4 +26,9 @@ enum Level {
 
 extend Legacy {
   optional string note = 100;
+}
+
+// proto2 strings need not be valid UTF-8.
+message LegacyRules {
+  optional string name = 1 [(buf.validate.field).string.max_len = 3];
 }

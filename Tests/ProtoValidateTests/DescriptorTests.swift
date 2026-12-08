@@ -29,6 +29,29 @@ import Testing
     #expect(legacy.fieldsByName["count"]!.hasPresence)
   }
 
+  @Test func resolvesUTF8ValidationAsProtocDoes() throws {
+    // proto3 strings must be valid UTF-8; proto2 strings need not be.
+    let scalars = try #require(fixturePool.message("example.v1.Scalars"))
+    #expect(scalars.fieldsByName["f_string"]!.validatesUTF8)
+    #expect(scalars.fieldsByName["r_string"]!.validatesUTF8)
+    #expect(!scalars.fieldsByName["f_bytes"]!.validatesUTF8)
+    let legacy = try #require(fixturePool.message("example.v1.Legacy"))
+    #expect(!legacy.fieldsByName["label"]!.validatesUTF8)
+    // Editions strings must be, unless their utf8_validation is NONE, which protoc gives a map
+    // field's key and value too.
+    let edition = try #require(fixturePool.message("example.v1.Edition"))
+    #expect(edition.fieldsByName["verified"]!.validatesUTF8)
+    #expect(!edition.fieldsByName["unverified"]!.validatesUTF8)
+    for (name, validates) in [("verified_map", true), ("unverified_map", false)] {
+      guard case .map(let key, let value) = edition.fieldsByName[name]!.kind else {
+        Issue.record("\(name) is not a map")
+        continue
+      }
+      #expect(key.validatesUTF8 == validates)
+      #expect(value.validatesUTF8 == validates)
+    }
+  }
+
   @Test func resolvesMapsToTheirEntries() throws {
     let scalars = try #require(fixturePool.message("example.v1.Scalars"))
     guard case .map(let key, let value) = scalars.fieldsByName["m_bool"]!.kind else {

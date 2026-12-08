@@ -44,6 +44,89 @@ import Testing
     #expect(m.field("f_color") == .int(2))
   }
 
+  @Test func readsStringsThatMustBeUTF8OnlyIfTheyAre() throws {
+    let invalid: [UInt8] = [0x61, 0xff]
+    let entry = encode {
+      $0.writeIntField(1, 1)
+      $0.writeBytesField(2, invalid)
+    }
+    let scalars = try message(
+      "example.v1.Scalars",
+      encode {
+        $0.writeBytesField(14, invalid)
+        $0.writeBytesField(21, invalid)
+        $0.writeBytesField(22, entry)
+      })
+    for name in ["f_string", "r_string", "m_int64"] {
+      #expect(scalars.field(name).isError)
+    }
+    let field = scalars.descriptor.fieldsByName["f_string"]!
+    #expect(throws: WireError("string field example.v1.Scalars.f_string contains invalid UTF-8")) {
+      try scalars.read(field)
+    }
+    // A field that cannot be decoded is set.
+    #expect(scalars.isFieldSet("f_string") == .bool(true))
+
+    let edition = try message(
+      "example.v1.Edition",
+      encode {
+        $0.writeBytesField(1, invalid)
+        $0.writeBytesField(2, invalid)
+        $0.writeBytesField(3, encode { $0.writeBytesField(1, invalid) })
+        $0.writeBytesField(4, encode { $0.writeBytesField(1, invalid) })
+      })
+    #expect(edition.field("verified").isError)
+    #expect(edition.field("verified_map").isError)
+    #expect(edition.field("unverified") == .string("a\u{FFFD}"))
+    #expect(
+      edition.field("unverified_map")
+        == .map(OrderedMap([(.string("a\u{FFFD}"), .string(""))])))
+  }
+
+  @Test func readsProto2StringsWithInvalidUTF8Replaced() throws {
+    let invalid: [UInt8] = [0x61, 0xff]
+    let legacy = try message(
+      "example.v1.Legacy",
+      encode {
+        $0.writeBytesField(2, invalid)
+        $0.writeTag(6, .startGroup)
+        $0.writeBytesField(7, invalid)
+        $0.writeTag(6, .endGroup)
+        $0.writeBytesField(100, invalid)
+      })
+    #expect(legacy.field("label") == .string("a\u{FFFD}"))
+    #expect(legacy.field("example.v1.note") == .string("a\u{FFFD}"))
+    guard case .object(let item) = legacy.field("item") else {
+      Issue.record("the group is not a message")
+      return
+    }
+    #expect(item.field("name") == .string("a\u{FFFD}"))
+  }
+
+  @Test func readsTheWellKnownTypesStringsOnlyIfTheyAreUTF8() throws {
+    // The well-known types are proto3.
+    let invalid: [UInt8] = [0x61, 0xff]
+    let structValue = encode {
+      $0.writeBytesField(
+        1,
+        encode {
+          $0.writeBytesField(1, invalid)
+          $0.writeBytesField(2, encode { $0.writeBoolField(4, true) })
+        })
+    }
+    let m = try message(
+      "example.v1.WellKnown",
+      encode {
+        $0.writeBytesField(4, encode { $0.writeBytesField(1, invalid) })
+        $0.writeBytesField(5, encode { $0.writeBytesField(1, invalid) })
+        $0.writeBytesField(6, structValue)
+        $0.writeBytesField(7, encode { $0.writeBytesField(3, invalid) })
+      })
+    for name in ["string_value", "any", "struct", "value"] {
+      #expect(m.field(name).isError)
+    }
+  }
+
   @Test func unsetFieldsAreTheirDefaults() throws {
     let m = try message("example.v1.Scalars", [])
     #expect(m.field("f_int32") == .int(0))

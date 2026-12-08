@@ -60,7 +60,9 @@ extension FieldDecoder {
       guard let wrapped = WellKnown.wrapperType(type) else { return nil }
       let index = try FieldIndex(bytes)
       guard let last = index.occurrences(of: 1).last else { return zeroValue(wrapped) }
-      return try scalar(wrapped, last, in: bytes)
+      // The wrappers are proto3, so StringValue's value must be valid UTF-8.
+      let utf8Field = wrapped == .string ? "google.protobuf.StringValue.value" : nil
+      return try scalar(wrapped, last, in: bytes, utf8Field: utf8Field)
     }
   }
 
@@ -83,13 +85,15 @@ extension FieldDecoder {
   }
 
   /// google.protobuf.Value: null_value 1, number_value 2, string_value 3, bool_value 4,
-  /// struct_value 5, list_value 6. The kind is a oneof, so the last one set wins.
+  /// struct_value 5, list_value 6. The kind is a oneof, so the last one set wins. struct.proto is
+  /// proto3, so its strings must be valid UTF-8.
   private func jsonValue(_ bytes: ArraySlice<UInt8>) throws(WireError) -> Value {
     guard let last = try WireReader.fields(bytes).last else { return .null }
     switch last.number {
     case 1: return .null
     case 2: return try scalar(.double, last, in: bytes)
-    case 3: return try scalar(.string, last, in: bytes)
+    case 3:
+      return try scalar(.string, last, in: bytes, utf8Field: "google.protobuf.Value.string_value")
     case 4: return try scalar(.bool, last, in: bytes)
     case 5: return try structValue(try last.payload(in: bytes))
     case 6: return try listValue(try last.payload(in: bytes))
@@ -105,7 +109,8 @@ extension FieldDecoder {
       let fields = try FieldIndex(payload)
       var key = ""
       if let raw = fields.occurrences(of: 1).last,
-        case .string(let k) = try scalar(.string, raw, in: payload)
+        case .string(let k) = try scalar(
+          .string, raw, in: payload, utf8Field: "google.protobuf.Struct.FieldsEntry.key")
       {
         key = k
       }
@@ -141,14 +146,15 @@ extension FieldDecoder {
 
 /// The fields of an encoded `google.protobuf.Any`.
 enum AnyFields {
-  /// Its type URL and value.
+  /// Its type URL and value. any.proto is proto3, so the type URL must be valid UTF-8.
   static func read(_ bytes: ArraySlice<UInt8>) throws(WireError) -> (
     url: String, value: ArraySlice<UInt8>
   ) {
     let index = try FieldIndex(bytes)
     var url = ""
     if let raw = index.occurrences(of: 1).last {
-      url = String(decoding: try raw.payload(in: bytes), as: UTF8.self)
+      url = try decodeString(
+        try raw.payload(in: bytes), utf8Field: "google.protobuf.Any.type_url")
     }
     let values = index.occurrences(of: 2)
     switch values.count {

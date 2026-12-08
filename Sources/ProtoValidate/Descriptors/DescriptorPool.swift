@@ -136,6 +136,8 @@ final class FieldDescriptor: Sendable {
   let name: String
   /// An extension's full name, as `[name]` in field paths.
   let fullName: String?
+  /// The field's full name: its message's full name and its name, or an extension's full name.
+  let qualifiedName: String
   let number: Int32
   /// The type, as descriptor.proto has it: groups and messages (map fields too) are `.group` and
   /// `.message`.
@@ -145,23 +147,28 @@ final class FieldDescriptor: Sendable {
   let isRepeated: Bool
   /// Whether a singular field tracks presence, rather than being unset when it holds its default.
   let hasPresence: Bool
+  /// Whether a string field must hold valid UTF-8, as proto3 strings and editions strings with
+  /// `utf8_validation = VERIFY` must; proto2 strings need not.
+  let validatesUTF8: Bool
   let oneofIndex: Int?
   let options: ArraySlice<UInt8>
   /// The value of an unset scalar field: a proto2 default, or the type's zero.
   let defaultValue: Value
 
   init(
-    name: String, fullName: String?, number: Int32, type: FieldType, kind: FieldKind,
-    isRepeated: Bool, hasPresence: Bool, oneofIndex: Int?, options: ArraySlice<UInt8>,
-    defaultValue: Value
+    name: String, fullName: String?, qualifiedName: String, number: Int32, type: FieldType,
+    kind: FieldKind, isRepeated: Bool, hasPresence: Bool, validatesUTF8: Bool, oneofIndex: Int?,
+    options: ArraySlice<UInt8>, defaultValue: Value
   ) {
     self.name = name
     self.fullName = fullName
+    self.qualifiedName = qualifiedName
     self.number = number
     self.type = type
     self.kind = kind
     self.isRepeated = isRepeated
     self.hasPresence = hasPresence
+    self.validatesUTF8 = validatesUTF8
     self.oneofIndex = oneofIndex
     self.options = options
     self.defaultValue = defaultValue
@@ -215,22 +222,29 @@ struct Features: Sendable {
   var fieldPresence: UInt64
   var enumType: UInt64
   var repeatedFieldEncoding: UInt64
+  var utf8Validation: UInt64
   var messageEncoding: UInt64
 
   static let explicit: UInt64 = 1
   static let implicit: UInt64 = 2
   static let closed: UInt64 = 2
+  static let verify: UInt64 = 2
   static let delimited: UInt64 = 2
 
   static func defaults(_ syntax: Syntax) -> Features {
     switch syntax {
     case .proto2:
       Features(
-        fieldPresence: explicit, enumType: closed, repeatedFieldEncoding: 2, messageEncoding: 1)
+        fieldPresence: explicit, enumType: closed, repeatedFieldEncoding: 2, utf8Validation: 3,
+        messageEncoding: 1)
     case .proto3:
-      Features(fieldPresence: implicit, enumType: 1, repeatedFieldEncoding: 1, messageEncoding: 1)
+      Features(
+        fieldPresence: implicit, enumType: 1, repeatedFieldEncoding: 1, utf8Validation: verify,
+        messageEncoding: 1)
     case .editions:
-      Features(fieldPresence: explicit, enumType: 1, repeatedFieldEncoding: 1, messageEncoding: 1)
+      Features(
+        fieldPresence: explicit, enumType: 1, repeatedFieldEncoding: 1, utf8Validation: verify,
+        messageEncoding: 1)
     }
   }
 
@@ -244,6 +258,7 @@ struct Features: Sendable {
     if let v = try fields.varint(1) { result.fieldPresence = v }
     if let v = try fields.varint(2) { result.enumType = v }
     if let v = try fields.varint(3) { result.repeatedFieldEncoding = v }
+    if let v = try fields.varint(4) { result.utf8Validation = v }
     if let v = try fields.varint(5) { result.messageEncoding = v }
     return result
   }
@@ -358,11 +373,13 @@ private struct RawMessage {
 private struct RawField {
   let name: String
   let fullName: String?
+  let qualifiedName: String
   let number: Int32
   let typeNumber: Int32
   let typeName: String
   let isRepeated: Bool
   let hasPresence: Bool
+  let validatesUTF8: Bool
   let isDelimited: Bool
   let oneofIndex: Int?
   let isProto3Optional: Bool
@@ -399,6 +416,8 @@ private struct RawField {
       }
     }
     isRepeated = label == 3
+    validatesUTF8 =
+      typeNumber == FieldType.string.rawValue && features.utf8Validation == Features.verify
     number = try f.int32(3) ?? 0
     typeName = RawField.stripDot(try f.string(6) ?? "")
     isDelimited =
@@ -409,6 +428,7 @@ private struct RawField {
     extendee = try f.string(2).map(RawField.stripDot)
     let name = self.name
     fullName = extensionScope.map { $0.isEmpty ? name : "\($0).\(name)" }
+    qualifiedName = fullName ?? scope.qualify(name)
   }
 
   static func stripDot(_ name: String) -> String {
@@ -470,9 +490,10 @@ private struct Resolver {
       kind = .scalar(declared)
     }
     return FieldDescriptor(
-      name: raw.name, fullName: raw.fullName, number: raw.number, type: type, kind: kind,
-      isRepeated: raw.isRepeated, hasPresence: raw.hasPresence, oneofIndex: raw.oneofIndex,
-      options: raw.options, defaultValue: try defaultValue(raw, kind))
+      name: raw.name, fullName: raw.fullName, qualifiedName: raw.qualifiedName, number: raw.number,
+      type: type, kind: kind, isRepeated: raw.isRepeated, hasPresence: raw.hasPresence,
+      validatesUTF8: raw.validatesUTF8, oneofIndex: raw.oneofIndex, options: raw.options,
+      defaultValue: try defaultValue(raw, kind))
   }
 
   /// The value of an unset field: a proto2 default as protoc writes it, or the type's zero.
