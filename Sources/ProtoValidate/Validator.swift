@@ -22,7 +22,7 @@ internal import Synchronization
 public final class Validator: Sendable {
   let pool: DescriptorPool
   let environments: EnvironmentCache
-  private let compiled = Mutex<[String: CompiledType]>([:])
+  let compiled = Mutex<[String: CompiledType]>([:])
 
   /// A validator of the types in an encoded `FileDescriptorSet`.
   public convenience init(descriptorSet: [UInt8]) throws(DescriptorSetError) {
@@ -46,13 +46,7 @@ public final class Validator: Sendable {
     if let cached = compiled.withLock({ $0[typeName] }) {
       return cached
     }
-    guard let descriptor = pool.message(typeName) else {
-      throw CompilationError("unknown message type: \(typeName)")
-    }
-    let plans = Compiler(pool: pool, environments: environments).compile(descriptor)
-    let type = CompiledType(
-      typeName: typeName, descriptor: descriptor, plans: plans, pool: pool,
-      utf8Node: pool.utf8Plan.types[typeName])
+    let type = try compileUncached(typeName)
     return compiled.withLock { cache in
       if let raced = cache[typeName] {
         return raced
@@ -60,6 +54,19 @@ public final class Validator: Sendable {
       cache[typeName] = type
       return type
     }
+  }
+
+  /// The compiled rules of the message type `typeName`, compiled again rather than taken from the
+  /// cache, and not added to it: what the benchmarks time as compiling a type. The CEL environments
+  /// the rules are checked in are still the validator's, made once for each set of variables.
+  package func compileUncached(_ typeName: String) throws(CompilationError) -> CompiledType {
+    guard let descriptor = pool.message(typeName) else {
+      throw CompilationError("unknown message type: \(typeName)")
+    }
+    let plans = Compiler(pool: pool, environments: environments).compile(descriptor)
+    return CompiledType(
+      typeName: typeName, descriptor: descriptor, plans: plans, pool: pool,
+      utf8Node: pool.utf8Plan.types[typeName])
   }
 
   /// Checks an encoded message of the type `typeName`, compiling its rules the first time.

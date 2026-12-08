@@ -1,0 +1,150 @@
+syntax = "proto3";
+
+// The messages the benchmarks validate, one per shape of rules: standard rules on scalars, nested
+// messages, repeated and map fields, and custom CEL rules.
+package bench.v1;
+
+import "buf/validate/validate.proto";
+
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_ACTIVE = 1;
+  STATUS_SUSPENDED = 2;
+}
+
+// Standard rules on scalar fields.
+message Scalars {
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  string email = 2 [(buf.validate.field).string.email = true];
+  string id = 3 [(buf.validate.field).string.uuid = true];
+  int32 age = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 150
+  }];
+  uint64 count = 5 [(buf.validate.field).uint64.lt = 1000000];
+  double score = 6 [(buf.validate.field).double = {
+    finite: true
+    gte: 0
+  }];
+  Status status = 7 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  string country = 8 [(buf.validate.field).string = {
+    in: [
+      "US",
+      "CA",
+      "GB",
+      "DE",
+      "FR",
+      "JP"
+    ]
+  }];
+  bytes token = 9 [(buf.validate.field).bytes.len = 16];
+  string slug = 10 [(buf.validate.field).string.pattern = "^[a-z0-9]+(-[a-z0-9]+)*$"];
+}
+
+// Nested messages, three levels deep.
+message Order {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+  Customer customer = 2 [(buf.validate.field).required = true];
+  Address shipping = 3 [(buf.validate.field).required = true];
+  Address billing = 4;
+}
+
+message Customer {
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string email = 2 [(buf.validate.field).string.email = true];
+  Address address = 3;
+}
+
+message Address {
+  string line1 = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  string city = 2 [(buf.validate.field).string.min_len = 1];
+  string postal_code = 3 [(buf.validate.field).string.pattern = "^[0-9]{5}$"];
+  string country = 4 [(buf.validate.field).string.len = 2];
+}
+
+// Repeated and map fields.
+message Collections {
+  repeated string tags = 1 [(buf.validate.field).repeated = {
+    max_items: 200
+    unique: true
+    items: {
+      string: {
+        min_len: 1
+        max_len: 32
+      }
+    }
+  }];
+  repeated int64 values = 2 [(buf.validate.field).repeated.items.int64.gte = 0];
+  map<string, int32> scores = 3 [(buf.validate.field).map = {
+    max_pairs: 200
+    keys: {
+      string: {min_len: 1}
+    }
+    values: {
+      int32: {
+        gte: 0
+        lte: 100
+      }
+    }
+  }];
+  repeated Item items = 4 [(buf.validate.field).repeated.min_items = 1];
+}
+
+message Item {
+  string sku = 1 [(buf.validate.field).string.min_len = 1];
+  uint32 quantity = 2 [(buf.validate.field).uint32.gt = 0];
+}
+
+// Custom CEL rules on the message and its fields.
+message Custom {
+  option (buf.validate.message).cel = {
+    id: "custom.range"
+    message: "start must be before end"
+    expression: "this.start < this.end"
+  };
+  option (buf.validate.message).cel = {
+    id: "custom.discount"
+    expression: "this.discount <= this.total ? '' : 'discount must not exceed the total'"
+  };
+
+  int64 start = 1;
+  int64 end = 2;
+  double total = 3;
+  double discount = 4;
+  string username = 5 [(buf.validate.field).cel = {
+    id: "username.format"
+    message: "username must be at least 3 lowercase characters"
+    expression: "size(this) >= 3 && this.lowerAscii() == this"
+  }];
+  repeated string emails = 6 [(buf.validate.field).cel = {
+    id: "emails.valid"
+    message: "every email must be valid"
+    expression: "this.all(e, e.isEmail())"
+  }];
+}
+
+// Well-known string formats.
+message Formats {
+  string hostname = 1 [(buf.validate.field).string.hostname = true];
+  string ip = 2 [(buf.validate.field).string.ip = true];
+  string uri = 3 [(buf.validate.field).string.uri = true];
+  string address = 4 [(buf.validate.field).string.address = true];
+  string host_and_port = 5 [(buf.validate.field).string.host_and_port = true];
+  string ulid = 6 [(buf.validate.field).string.ulid = true];
+  string prefix = 7 [(buf.validate.field).string.ipv4_prefix = true];
+}
+
+// A message without rules, which needs no decoding.
+message NoRules {
+  string name = 1;
+  int64 value = 2;
+}

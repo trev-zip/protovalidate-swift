@@ -46,6 +46,10 @@ Messages are checked in their encoded form, described by a `FileDescriptorSet` t
 - **portability**: no Foundation; the wall clock that `now` reads is `clock_gettime`. The platforms are macOS 15, iOS 18, tvOS 18, watchOS 11 and visionOS 2, for `Synchronization`'s `Mutex`, and Linux
 - **conformance**: tested against [protovalidate](https://github.com/bufbuild/protovalidate)'s conformance suite by `nix flake check`, which runs `protovalidate-conformance --strict_message --strict_error` against `protovalidate-conformance-swift`. This is the Swift twin of [protovalidate-erlang](https://trev.zip/llc/protovalidate-erlang), whose design it follows
 
+## benchmarks
+
+`nix run .#bench` times compiling and validating messages, and compiling and evaluating CEL expressions, beside protovalidate-go and cel-go, on the same messages and expressions as protovalidate-erlang's benchmarks: see [bench/README.md](bench/README.md)
+
 ## TrevRPC
 
 [TrevRPC](https://trev.zip/llc/TrevRPC)'s Swift client is to use protovalidate-swift for request validation. That waits on cel-swift: it pins swift-protobuf to `.upToNextMinor(from: "1.37.0")`, which SwiftPM resolves even when only the dependency-free `CEL` product is used, so it cannot share a package graph with TrevRPC's swift-protobuf 1.42. Loosening that pin is being asked for upstream.

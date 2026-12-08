@@ -1,5 +1,6 @@
 # The Swift package: the ProtoValidate library, its tests, and the conformance executor, which is
-# what the package installs.
+# what the package installs. It builds the benchmarks' Swift side too, which ../bench/default.nix
+# builds on its own and installs.
 {
   lib,
   stdenv,
@@ -18,6 +19,7 @@ stdenv.mkDerivation (finalAttrs: {
       ../Package.resolved
       ../Sources
       ../Tests
+      ../bench/swift
     ];
   };
 

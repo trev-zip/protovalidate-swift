@@ -45,6 +45,16 @@
     {
       "matchManagers": ["github-actions"],
       "addLabels": ["actions"]
+    },
+
+    // bench/go is the benchmarks' Go side, whose vendored dependencies bench/default.nix has
+    // the hash of, which Renovate does not update, so the update's checks fail until it is
+    // updated by hand and it is not automerged
+    {
+      "matchManagers": ["gomod"],
+      "addLabels": ["go"],
+      "postUpdateOptions": ["gomodTidy"],
+      "automerge": false
     }
   ]
 }

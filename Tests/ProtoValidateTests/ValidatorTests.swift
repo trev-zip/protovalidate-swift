@@ -1,5 +1,6 @@
 import CEL
 import ProtoWire
+import Synchronization
 import Testing
 
 @testable import ProtoValidate
@@ -200,6 +201,25 @@ import Testing
     let compiled = try fixtureValidator.compile("example.v1.BadRule")
     #expect(compiled.hasRules)
     #expect(throws: CompilationError.self) { try compiled.validate([]) }
+  }
+
+  @Test func compilesWithoutTheCacheWhenAskedTo() throws {
+    let validator = try Validator(descriptorSet: fixtureDescriptorSet)
+    let uncached = try validator.compileUncached("example.v1.User")
+    #expect(validator.compiled.withLock { $0.isEmpty })
+    let invalid = encode { $0.writeStringField(2, "not an email") }
+    func found(_ type: CompiledType) throws -> [Violation] {
+      do {
+        try type.validate(invalid)
+        return []
+      } catch let error as ValidationError {
+        return error.violations
+      }
+    }
+    let violations = try found(uncached)
+    #expect(violations.map(\.ruleID) == ["string.min_len", "string.email"])
+    #expect(try violations == found(validator.compile("example.v1.User")))
+    #expect(throws: CompilationError.self) { try validator.compileUncached("example.v1.Missing") }
   }
 
   @Test func refusesUnknownTypes() {

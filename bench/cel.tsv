@@ -1,0 +1,22 @@
+# CEL expressions the benchmarks compile and evaluate, as name, a tab, and the expression, with
+# these variables declared and bound in both implementations:
+#   name: string = "alice-example"
+#   email: string = "alice@example.com"
+#   age: int = 42
+#   score: double = 87.5
+#   tags: list(string) = ["a", "b", "c", "d", "e"]
+#   scores: map(string, int) = {"math": 90, "art": 75, "history": 82}
+# Each gives a bool, an int or a string, which the benchmarks compare.
+literal_arith	1 + 2 * 3 - 4
+int_compare	age >= 18 && age < 65
+double_arith	score * 1.1 + 2.0 > 90.0
+ternary	age > 18 ? "adult" : "minor"
+string_funcs	size(name) > 3 && name.startsWith("al") && name.contains("-")
+string_concat	name + "@example.com" != email
+matches	email.matches("^[a-z]+@[a-z]+\\.[a-z]+$")
+list_in	"c" in tags
+map_index	scores["math"] > 80
+exists	tags.exists(t, t == "e")
+all	tags.all(t, size(t) == 1)
+map_macro	size(tags.map(t, t + t)) == 5
+filter	size(scores.filter(k, scores[k] > 80))

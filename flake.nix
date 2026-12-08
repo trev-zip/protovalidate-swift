@@ -47,8 +47,12 @@
               swiftpm
               swift-format
 
-              # protobuf, for the test fixtures
+              # protobuf, for the test fixtures and the benchmarks
               protobuf
+              buf
+
+              # benchmarks
+              go
 
               vscode-json-languageserver # json
               yaml-language-server # yaml
@@ -97,12 +101,19 @@
           protovalidate-conformance = pkgs.callPackage ./nix/conformance.nix {
             protovalidateSrc = protovalidate;
           };
+          # nix run .#bench: the benchmarks, beside protovalidate-go and cel-go's
+          bench = pkgs.callPackage ./bench {
+            inherit (self.packages.${system}) protovalidate-swift;
+            protovalidateSrc = protovalidate;
+          };
         };
 
         # nix fmt
         formatter = pkgs.treefmt.withConfig {
           configFile = ./treefmt.toml;
           runtimeInputs = with pkgs; [
+            buf
+            go
             nixfmt
             oxfmt
             swift-format
@@ -113,6 +124,8 @@
         checks = pkgs.trev.libs.mkChecks {
           # The package builds and runs the tests.
           swift = self.packages.${system}.protovalidate-swift;
+
+          bench = pkgs.trev.libs.callChecks ./bench { inherit self; };
 
           swift-format = {
             root = ./.;

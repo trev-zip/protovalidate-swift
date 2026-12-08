@@ -13,3 +13,15 @@ includes = ["*.json", "*.jsonc", "*.yaml", "*.toml", "*.md"]
 command = "swift-format"
 options = ["format", "--in-place", "--parallel"]
 includes = ["*.swift"]
+
+# Only the benchmarks' protos: the test fixtures' are as generate.sh compiles them.
+[formatter.buf]
+command = "buf"
+options = ["format", "--write"]
+includes = ["bench/proto/*.proto"]
+no-positional-arg-support = true
+
+[formatter.gofmt]
+command = "gofmt"
+options = ["-w"]
+includes = ["*.go"]

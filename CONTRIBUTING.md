@@ -47,6 +47,16 @@ the tests read `Tests/ProtoValidateTests/Fixtures/fixtures.binpb`, the descripto
 Tests/ProtoValidateTests/Fixtures/generate.sh
 ```
 
+### benchmarks
+
+[`bench`](bench/README.md) times protovalidate-swift and cel-swift beside protovalidate-go and cel-go. run them on the benchmark host, not on a shared machine:
+
+```sh
+nix run .#bench -- -quick   # a few short samples of each, to check that they run
+```
+
+`nix flake check` runs that quick run as `bench-run`, which fails if Swift and Go disagree on a result, and checks the Go and the protos' formatting as `bench-lint`. after changing `bench/go/go.mod`, update `vendorHash` in `bench/default.nix` by hand: Renovate does not, so its Go updates are not automerged. `bench/proto/bench.proto`, `bench/cel.tsv` and `bench/go/cases.go` are protovalidate-erlang's too: change them in both
+
 ### check
 
 ```sh

@@ -44,6 +44,17 @@ let package = Package(
       dependencies: ["ProtoValidate", "ProtoWire"],
       swiftSettings: swiftSettings
     ),
+    // The Swift side of the benchmarks (bench/README.md), which `nix run .#bench` compares with
+    // protovalidate-go and cel-go.
+    .executableTarget(
+      name: "protovalidate-bench-swift",
+      dependencies: [
+        "ProtoValidate",
+        .product(name: "CEL", package: "cel-swift"),
+      ],
+      path: "bench/swift",
+      swiftSettings: swiftSettings
+    ),
     .testTarget(
       name: "ProtoValidateTests",
       dependencies: [
