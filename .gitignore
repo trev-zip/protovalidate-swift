@@ -1,0 +1,18 @@
+/.env
+/.envrc.local
+/docker-compose*
+
+# agents
+/.agents/*
+!/.agents/skills/
+/.claude/*
+!/.claude/skills
+.codex/
+
+# nix
+/result*
+/.direnv/
+
+# build
+/build/
+/tmp/
