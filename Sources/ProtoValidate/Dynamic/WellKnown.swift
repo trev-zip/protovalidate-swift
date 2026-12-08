@@ -35,11 +35,28 @@ enum WellKnown {
 
   /// Whether a type is one that CEL has a value of its own for.
   static func isWellKnown(_ name: String) -> Bool {
-    switch name {
-    case any, timestamp, duration, value, `struct`, listValue:
-      true
-    default:
-      wrapperType(name) != nil
+    Kind(name) != nil
+  }
+
+  /// A type that CEL has a value of its own for.
+  enum Kind: Sendable {
+    case any, timestamp, duration, value, `struct`, listValue
+    /// A wrapper of a scalar of this type.
+    case wrapper(FieldType)
+
+    /// The kind of the type named `name`, or `nil` if CEL has no value of its own for it.
+    init?(_ name: String) {
+      switch name {
+      case WellKnown.any: self = .any
+      case WellKnown.timestamp: self = .timestamp
+      case WellKnown.duration: self = .duration
+      case WellKnown.value: self = .value
+      case WellKnown.struct: self = .struct
+      case WellKnown.listValue: self = .listValue
+      default:
+        guard let wrapped = WellKnown.wrapperType(name) else { return nil }
+        self = .wrapper(wrapped)
+      }
     }
   }
 }
@@ -130,10 +147,12 @@ extension WellKnown {
 }
 
 extension FieldDecoder {
-  /// A well-known type's value, or `nil` for other types.
-  func wellKnownValue(_ type: String, _ bytes: ArraySlice<UInt8>) throws(WireError) -> Value? {
-    switch type {
-    case WellKnown.timestamp:
+  /// A well-known type's value.
+  func wellKnownValue(_ kind: WellKnown.Kind, _ bytes: ArraySlice<UInt8>) throws(WireError)
+    -> Value
+  {
+    switch kind {
+    case .timestamp:
       // Nanos outside a second carry into the seconds, as Go's time.Unix carries them.
       let (seconds, nanos) = try secondsAndNanos(bytes)
       let nanosPerSecond: Int32 = 1_000_000_000
@@ -149,22 +168,21 @@ extension FieldDecoder {
       }
       return .timestamp(
         CELTimestamp(secondsSinceEpoch: secondsSinceEpoch, nanoseconds: nanosOfSecond))
-    case WellKnown.duration:
+    case .duration:
       let (seconds, nanos) = try secondsAndNanos(bytes)
       guard let duration = CELDuration(seconds: seconds, nanoseconds: Int64(nanos)) else {
         throw WireError("duration out of range")
       }
       return .duration(duration)
-    case WellKnown.value:
+    case .value:
       return try jsonValue(bytes)
-    case WellKnown.struct:
+    case .struct:
       return try structValue(bytes)
-    case WellKnown.listValue:
+    case .listValue:
       return try listValue(bytes)
-    case WellKnown.any:
+    case .any:
       return try unpack(bytes)
-    default:
-      guard let wrapped = WellKnown.wrapperType(type) else { return nil }
+    case .wrapper(let wrapped):
       let index = try FieldIndex(bytes)
       guard let last = index.occurrences(of: 1).last else { return zeroValue(wrapped) }
       // The wrappers are proto3, so StringValue's value must be valid UTF-8.

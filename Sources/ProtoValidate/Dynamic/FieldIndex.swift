@@ -14,6 +14,8 @@ struct FieldIndex: Sendable {
   /// The index of an encoded message.
   init(_ bytes: ArraySlice<UInt8>) throws(WireError) {
     var entries: [RawField] = []
+    // A field takes at least two bytes; most messages have few, which this holds without growing.
+    entries.reserveCapacity(min(bytes.count / 2, 16))
     var sorted = true
     var last: Int32 = 0
     var reader = WireReader(bytes)

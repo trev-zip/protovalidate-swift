@@ -145,9 +145,9 @@ struct Evaluator {
     throws(EvaluationFailure)
   {
     switch evaluation {
-    case .programs(let element, let prefix, let programs):
-      try self.programs(
-        programs, this: try celValue(subject), element: element, prefix: prefix, into: &violations)
+    case .rules(let element, let prefix, let checks):
+      try rules(
+        checks, this: try celValue(subject), element: element, prefix: prefix, into: &violations)
     case .embedded(let element, let plan):
       guard case .value(.object(let object)) = subject, let nested = object as? MessageValue else {
         return
@@ -244,41 +244,96 @@ struct Evaluator {
 
   // MARK: Programs
 
-  /// The violations of CEL programs with `this` bound to `this`: a program fails with `false`, or a
-  /// non-empty string as its message.
+  /// The violations of CEL programs with `this` bound to `this`.
   private func programs(
     _ programs: [RuleProgram], this: Value, element: FieldPathElement?, prefix: [FieldPathElement],
     into violations: inout [Violation]
   ) throws(EvaluationFailure) {
-    guard !programs.isEmpty else { return }
-    var variables = CEL.Variables(["this": this])
-    let now = self.now
-    variables.bind("now") { .timestamp(now.timestamp) }
+    var variables = Variables(this: this, now: now)
     for program in programs {
-      let result: Value
-      do {
-        result = try program.program.evaluate(variables).value
-      } catch {
-        throw .runtime("error evaluating \(program.id): \(error.message)")
+      try evaluate(
+        program, variables.of(program), element: element, prefix: prefix, into: &violations)
+    }
+  }
+
+  /// The violations of a value's rules, in order: native checks, and CEL programs with `this`
+  /// bound to `this`.
+  private func rules(
+    _ checks: [RuleCheck], this: Value, element: FieldPathElement?, prefix: [FieldPathElement],
+    into violations: inout [Violation]
+  ) throws(EvaluationFailure) {
+    var variables = Variables(this: this, now: now)
+    for check in checks {
+      switch check {
+      case .native(let rule):
+        if try rule.fails(this) {
+          violations.append(Evaluator.violation(element, prefix + rule.path, rule.id, rule.message))
+        }
+      case .cel(let program):
+        try evaluate(
+          program, variables.of(program), element: element, prefix: prefix, into: &violations)
       }
-      switch result {
-      case .bool(true):
-        continue
-      case .string(let message) where message.isEmpty:
-        continue
-      case .bool(false):
-        let message =
-          program.message.isEmpty ? "\(quote(program.expression)) returned false" : program.message
-        violations.append(Evaluator.violation(element, prefix + program.path, program.id, message))
-      case .string(let message):
-        violations.append(Evaluator.violation(element, prefix + program.path, program.id, message))
-      case .error(let error):
-        throw .runtime("error evaluating \(program.id): \(error.message)")
-      default:
-        throw .runtime(
-          "error evaluating \(program.id): resolved to an unexpected type \(result.runtimeTypeName)"
-        )
+    }
+  }
+
+  /// The variables of a value's rules' expressions, made when a program first needs them: `this`,
+  /// and for programs that may read it, `now`, read when an expression first reads it.
+  private struct Variables {
+    let this: Value
+    let now: NowClock
+    private var plain: CEL.Variables?
+    private var withNow: CEL.Variables?
+
+    init(this: Value, now: NowClock) {
+      self.this = this
+      self.now = now
+    }
+
+    mutating func of(_ program: RuleProgram) -> CEL.Variables {
+      if !program.readsNow {
+        if plain == nil {
+          plain = CEL.Variables(["this": this])
+        }
+        return plain!
       }
+      if withNow == nil {
+        var variables = CEL.Variables(["this": this])
+        let now = self.now
+        variables.bind("now") { .timestamp(now.timestamp) }
+        withNow = variables
+      }
+      return withNow!
+    }
+  }
+
+  /// The violation of a CEL program, if any: it fails with `false`, or a non-empty string as its
+  /// message.
+  private func evaluate(
+    _ program: RuleProgram, _ variables: CEL.Variables, element: FieldPathElement?,
+    prefix: [FieldPathElement], into violations: inout [Violation]
+  ) throws(EvaluationFailure) {
+    let result: Value
+    do {
+      result = try program.program.evaluate(variables).value
+    } catch {
+      throw .runtime("error evaluating \(program.id): \(error.message)")
+    }
+    switch result {
+    case .bool(true):
+      return
+    case .string(let message) where message.isEmpty:
+      return
+    case .bool(false):
+      let message =
+        program.message.isEmpty ? "\(quote(program.expression)) returned false" : program.message
+      violations.append(Evaluator.violation(element, prefix + program.path, program.id, message))
+    case .string(let message):
+      violations.append(Evaluator.violation(element, prefix + program.path, program.id, message))
+    case .error(let error):
+      throw .runtime("error evaluating \(program.id): \(error.message)")
+    default:
+      throw .runtime(
+        "error evaluating \(program.id): resolved to an unexpected type \(result.runtimeTypeName)")
     }
   }
 

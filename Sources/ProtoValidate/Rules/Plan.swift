@@ -71,8 +71,9 @@ struct ValuePlan: Sendable {
 /// items, keys and values, whose element their list or map adds), and `prefix` the rule path to
 /// the rules of items, keys and values.
 indirect enum Evaluation: Sendable {
-  /// CEL programs with the value as `this`.
-  case programs(element: FieldPathElement?, prefix: [FieldPathElement], [RuleProgram])
+  /// Rules of the value, in order: CEL programs with the value as `this`, and standard rules
+  /// checked natively.
+  case rules(element: FieldPathElement?, prefix: [FieldPathElement], [RuleCheck])
   /// The plan of the message type the value is, by index.
   case embedded(element: FieldPathElement?, plan: Int)
   /// An enum's `defined_only`: the value must be one of `numbers`.
@@ -91,6 +92,13 @@ indirect enum Evaluation: Sendable {
     keys: ValuePlan, values: ValuePlan)
 }
 
+/// A rule of a value: its CEL program, or a native check of a standard rule that gives exactly the
+/// violations of the program it replaces.
+enum RuleCheck: Sendable {
+  case cel(RuleProgram)
+  case native(NativeRule)
+}
+
 /// A rule's CEL program, with the rule's ID, message and expression, and the path of the rule.
 struct RuleProgram: Sendable {
   var program: Program
@@ -98,4 +106,6 @@ struct RuleProgram: Sendable {
   var message: String
   var expression: String
   var path: [FieldPathElement]
+  /// Whether the program may read `now`, which is bound only for programs that may.
+  var readsNow: Bool
 }

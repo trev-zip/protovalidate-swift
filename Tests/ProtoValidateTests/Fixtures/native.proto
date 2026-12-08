@@ -1,0 +1,364 @@
+syntax = "proto3";
+
+// Standard rules that are checked natively, which the tests check against their CEL expressions.
+// Every field of a message is of one type, so that each value the tests set in all of them is
+// checked against every rule.
+package native.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/wrappers.proto";
+
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  COLOR_RED = 1;
+  COLOR_GREEN = 2;
+}
+
+message Int32s {
+  int32 gt = 1 [(buf.validate.field).int32.gt = 5];
+  int32 gte = 2 [(buf.validate.field).int32.gte = 5];
+  int32 lt = 3 [(buf.validate.field).int32.lt = 5];
+  int32 lte = 4 [(buf.validate.field).int32.lte = 5];
+  int32 gt_lt = 5 [(buf.validate.field).int32 = {
+    gt: 0
+    lt: 10
+  }];
+  int32 gt_lt_exclusive = 6 [(buf.validate.field).int32 = {
+    gt: 10
+    lt: 0
+  }];
+  int32 gt_lte = 7 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 10
+  }];
+  int32 gt_lte_exclusive = 8 [(buf.validate.field).int32 = {
+    gt: 10
+    lte: 0
+  }];
+  int32 gte_lt = 9 [(buf.validate.field).int32 = {
+    gte: 0
+    lt: 10
+  }];
+  int32 gte_lt_exclusive = 10 [(buf.validate.field).int32 = {
+    gte: 10
+    lt: 0
+  }];
+  int32 gte_lte = 11 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10
+  }];
+  int32 gte_lte_exclusive = 12 [(buf.validate.field).int32 = {
+    gte: 10
+    lte: 0
+  }];
+  int32 equal_bounds = 13 [(buf.validate.field).int32 = {
+    gte: 5
+    lte: 5
+  }];
+  int32 const = 14 [(buf.validate.field).int32.const = 5];
+  int32 in = 15 [(buf.validate.field).int32 = {
+    in: [
+      1,
+      5,
+      10
+    ]
+  }];
+  int32 not_in = 16 [(buf.validate.field).int32 = {
+    not_in: [
+      1,
+      5,
+      10
+    ]
+  }];
+  google.protobuf.Int32Value wrapped = 17 [(buf.validate.field).int32 = {
+    gte: 0
+    lt: 10
+  }];
+  repeated int32 items = 18 [(buf.validate.field).repeated = {
+    min_items: 2
+    max_items: 3
+    unique: true
+    items: {
+      int32: {gt: 0}
+    }
+  }];
+}
+
+message UInt64s {
+  uint64 gt = 1 [(buf.validate.field).uint64.gt = 5];
+  uint64 lte = 2 [(buf.validate.field).uint64.lte = 5];
+  uint64 gt_lt = 3 [(buf.validate.field).uint64 = {
+    gt: 1
+    lt: 10
+  }];
+  uint64 gte_lte_exclusive = 4 [(buf.validate.field).uint64 = {
+    gte: 10
+    lte: 1
+  }];
+  uint64 const = 5 [(buf.validate.field).uint64.const = 5];
+  uint64 in = 6 [(buf.validate.field).uint64 = {
+    in: [
+      0,
+      18446744073709551615
+    ]
+  }];
+  uint64 not_in = 7 [(buf.validate.field).uint64 = {
+    not_in: [
+      0,
+      18446744073709551615
+    ]
+  }];
+}
+
+message SInt64s {
+  sint64 gte = 1 [(buf.validate.field).sint64.gte = -5];
+  sint64 lt = 2 [(buf.validate.field).sint64.lt = -5];
+  sint64 gt_lte = 3 [(buf.validate.field).sint64 = {
+    gt: -10
+    lte: 10
+  }];
+  sint64 gte_lt_exclusive = 4 [(buf.validate.field).sint64 = {
+    gte: 10
+    lt: -10
+  }];
+  sint64 const = 5 [(buf.validate.field).sint64.const = -9223372036854775808];
+}
+
+message Doubles {
+  double gt = 1 [(buf.validate.field).double.gt = 5];
+  double gte = 2 [(buf.validate.field).double.gte = 5];
+  double lt = 3 [(buf.validate.field).double.lt = 5];
+  double lte = 4 [(buf.validate.field).double.lte = 5];
+  double gt_lt = 5 [(buf.validate.field).double = {
+    gt: 0
+    lt: 10
+  }];
+  double gt_lt_exclusive = 6 [(buf.validate.field).double = {
+    gt: 10
+    lt: 0
+  }];
+  double gt_lte = 7 [(buf.validate.field).double = {
+    gt: 0
+    lte: 10
+  }];
+  double gt_lte_exclusive = 8 [(buf.validate.field).double = {
+    gt: 10
+    lte: 0
+  }];
+  double gte_lt = 9 [(buf.validate.field).double = {
+    gte: 0
+    lt: 10
+  }];
+  double gte_lt_exclusive = 10 [(buf.validate.field).double = {
+    gte: 10
+    lt: 0
+  }];
+  double gte_lte = 11 [(buf.validate.field).double = {
+    gte: -0.5
+    lte: 9.75
+  }];
+  double gte_lte_exclusive = 12 [(buf.validate.field).double = {
+    gte: 9.75
+    lte: -0.5
+  }];
+  double nan_bound = 13 [(buf.validate.field).double = {
+    gt: nan
+    lt: 10
+  }];
+  double inf_bound = 14 [(buf.validate.field).double = {
+    gte: -inf
+    lte: inf
+  }];
+  double finite = 15 [(buf.validate.field).double.finite = true];
+  double finite_off = 16 [(buf.validate.field).double.finite = false];
+  double const = 17 [(buf.validate.field).double.const = 0.1];
+  double in = 18 [(buf.validate.field).double = {
+    in: [
+      -0.0,
+      1.5,
+      inf
+    ]
+  }];
+  double not_in = 19 [(buf.validate.field).double = {
+    not_in: [
+      0,
+      1.5,
+      -inf
+    ]
+  }];
+  google.protobuf.DoubleValue wrapped = 20 [(buf.validate.field).double = {
+    gt: 0
+    lt: 10
+  }];
+  repeated double items = 21 [(buf.validate.field).repeated = {
+    max_items: 1
+    unique: true
+    items: {
+      double: {finite: true}
+    }
+  }];
+}
+
+message Floats {
+  float gt_lt = 1 [(buf.validate.field).float = {
+    gt: 0
+    lt: 10
+  }];
+  float gte_lte_exclusive = 2 [(buf.validate.field).float = {
+    gte: 9.75
+    lte: -0.5
+  }];
+  float lte = 3 [(buf.validate.field).float.lte = 0.1];
+  float finite = 4 [(buf.validate.field).float.finite = true];
+  float const = 5 [(buf.validate.field).float.const = 0.1];
+  float in = 6 [(buf.validate.field).float = {
+    in: [
+      0.1,
+      1.5
+    ]
+  }];
+}
+
+message Bools {
+  bool const_true = 1 [(buf.validate.field).bool.const = true];
+  bool const_false = 2 [(buf.validate.field).bool.const = false];
+  google.protobuf.BoolValue wrapped = 3 [(buf.validate.field).bool.const = true];
+}
+
+message Strings {
+  string const = 1 [(buf.validate.field).string.const = "abc"];
+  string len = 2 [(buf.validate.field).string.len = 3];
+  string min_len = 3 [(buf.validate.field).string.min_len = 2];
+  string max_len = 4 [(buf.validate.field).string.max_len = 3];
+  string len_bytes = 5 [(buf.validate.field).string.len_bytes = 3];
+  string min_bytes = 6 [(buf.validate.field).string.min_bytes = 2];
+  string max_bytes = 7 [(buf.validate.field).string.max_bytes = 3];
+  string prefix = 8 [(buf.validate.field).string.prefix = "ab"];
+  string suffix = 9 [(buf.validate.field).string.suffix = "é"];
+  string contains = 10 [(buf.validate.field).string.contains = "b"];
+  string not_contains = 11 [(buf.validate.field).string.not_contains = "x"];
+  string in = 12 [(buf.validate.field).string = {
+    in: [
+      "abc",
+      "é"
+    ]
+  }];
+  string not_in = 13 [(buf.validate.field).string = {
+    not_in: [
+      "",
+      "é"
+    ]
+  }];
+  string email = 14 [(buf.validate.field).string.email = true];
+  string email_off = 15 [(buf.validate.field).string.email = false];
+  string hostname = 16 [(buf.validate.field).string.hostname = true];
+  string ip = 17 [(buf.validate.field).string.ip = true];
+  string ipv4 = 18 [(buf.validate.field).string.ipv4 = true];
+  string ipv6 = 19 [(buf.validate.field).string.ipv6 = true];
+  string uri = 20 [(buf.validate.field).string.uri = true];
+  string uri_ref = 21 [(buf.validate.field).string.uri_ref = true];
+  string address = 22 [(buf.validate.field).string.address = true];
+  string uuid = 23 [(buf.validate.field).string.uuid = true];
+  string tuuid = 24 [(buf.validate.field).string.tuuid = true];
+  string ulid = 25 [(buf.validate.field).string.ulid = true];
+  string ip_with_prefixlen = 26 [(buf.validate.field).string.ip_with_prefixlen = true];
+  string ipv4_with_prefixlen = 27 [(buf.validate.field).string.ipv4_with_prefixlen = true];
+  string ipv6_with_prefixlen = 28 [(buf.validate.field).string.ipv6_with_prefixlen = true];
+  string ip_prefix = 29 [(buf.validate.field).string.ip_prefix = true];
+  string ipv4_prefix = 30 [(buf.validate.field).string.ipv4_prefix = true];
+  string ipv6_prefix = 31 [(buf.validate.field).string.ipv6_prefix = true];
+  string host_and_port = 32 [(buf.validate.field).string.host_and_port = true];
+  string min_len_zero = 33 [(buf.validate.field).string.min_len = 0];
+  google.protobuf.StringValue wrapped = 34 [(buf.validate.field).string.min_len = 2];
+  repeated string items = 35 [(buf.validate.field).repeated = {
+    min_items: 3
+    unique: true
+    items: {
+      string: {max_len: 2}
+    }
+  }];
+  map<string, string> pairs = 36 [(buf.validate.field).map = {
+    min_pairs: 2
+    max_pairs: 0
+    keys: {
+      string: {min_len: 2}
+    }
+    values: {
+      string: {prefix: "a"}
+    }
+  }];
+}
+
+message Bytes {
+  bytes const = 1 [(buf.validate.field).bytes.const = "abc"];
+  bytes len = 2 [(buf.validate.field).bytes.len = 3];
+  bytes min_len = 3 [(buf.validate.field).bytes.min_len = 2];
+  bytes max_len = 4 [(buf.validate.field).bytes.max_len = 3];
+  bytes prefix = 5 [(buf.validate.field).bytes.prefix = "\x01\x02"];
+  bytes suffix = 6 [(buf.validate.field).bytes.suffix = "c"];
+  bytes contains = 7 [(buf.validate.field).bytes.contains = "\xff"];
+  bytes in = 8 [(buf.validate.field).bytes = {
+    in: [
+      "abc",
+      "\x01"
+    ]
+  }];
+  bytes not_in = 9 [(buf.validate.field).bytes = {
+    not_in: [
+      "",
+      "\x01"
+    ]
+  }];
+  bytes ip = 10 [(buf.validate.field).bytes.ip = true];
+  bytes ipv4 = 11 [(buf.validate.field).bytes.ipv4 = true];
+  bytes ipv6 = 12 [(buf.validate.field).bytes.ipv6 = true];
+  bytes uuid = 13 [(buf.validate.field).bytes.uuid = true];
+  bytes ip_off = 14 [(buf.validate.field).bytes.ip = false];
+  repeated bytes items = 15 [(buf.validate.field).repeated.unique = true];
+}
+
+message Enums {
+  Color const = 1 [(buf.validate.field).enum.const = 1];
+  Color in = 2 [(buf.validate.field).enum = {
+    in: [
+      0,
+      2
+    ]
+  }];
+  Color not_in = 3 [(buf.validate.field).enum = {
+    not_in: [
+      0,
+      -1
+    ]
+  }];
+  Color defined_only = 4 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [1]
+  }];
+  repeated Color items = 5 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      enum: {in: [1]}
+    }
+  }];
+}
+
+// Native rules beside rules that stay CEL, whose violations keep their order.
+message Mixed {
+  string name = 1 [
+    (buf.validate.field).string = {
+      min_len: 2
+      pattern: "^[a-z]+$"
+      max_len: 3
+    },
+    (buf.validate.field).cel = {
+      id: "name.not_abc"
+      expression: "this != 'abc'"
+    }
+  ];
+}
+
+// A pattern that is not a regular expression, which fails compilation once `rules` is folded in.
+message BadPattern {
+  string value = 1 [(buf.validate.field).string.pattern = "("];
+}

@@ -7,12 +7,18 @@ internal import Synchronization
 ///
 /// A plan per message type holds its message rules (CEL expressions, oneof rules), its oneofs that
 /// are required, and a plan per field: whether it is required, how it is ignored, and the
-/// evaluations of its value: CEL programs (custom rules, and the standard rules' predefined
-/// expressions with `rules` and `rule` bound), nested messages, defined enum values, Any type URLs,
-/// and the items of repeated and map fields.
+/// evaluations of its value: its rules (custom rules' CEL programs, and the standard rules, checked
+/// natively where ``NativeBuilder`` can or as their predefined expressions with `rules` and `rule`
+/// folded in), nested messages, defined enum values, Any type URLs, and the items of repeated and
+/// map fields.
 final class Compiler {
   let pool: DescriptorPool
   let environments: EnvironmentCache
+  /// Whether standard rules are checked natively where they can be, the rest are compiled with
+  /// `rules` and `rule` folded in, and programs bind only the variables they read. Without,
+  /// every rule is compiled as its expression with every variable bound, as before any of that:
+  /// what the tests check the optimized rules against.
+  let optimized: Bool
   private var plans: [MessagePlan] = []
   private var planIndex: [String: Int] = [:]
   private var parsed: [String: Result<ParsedExpression, CompileError>] = [:]
@@ -22,9 +28,10 @@ final class Compiler {
   static let oneofRules = "buf.validate.OneofRules"
   static let predefinedRules = "buf.validate.PredefinedRules"
 
-  init(pool: DescriptorPool, environments: EnvironmentCache) {
+  init(pool: DescriptorPool, environments: EnvironmentCache, optimized: Bool = true) {
     self.pool = pool
     self.environments = environments
+    self.optimized = optimized
   }
 
   /// The plans of the message type `descriptor` and the types it contains; the type's is the first.
@@ -209,7 +216,7 @@ final class Compiler {
       }
     }
     if !programs.isEmpty {
-      value.rules.append(.programs(element: element, prefix: prefix, programs))
+      value.rules.append(.rules(element: element, prefix: prefix, programs.map(RuleCheck.cel)))
     }
   }
 
@@ -249,9 +256,9 @@ final class Compiler {
     try nativeRules(
       field, set.name, typeRules, prefix: prefix, element: element, setElement: setElement,
       into: &value)
-    let programs = try predefinedPrograms(typeRules, setElement: setElement, this: this)
-    if !programs.isEmpty {
-      value.rules.append(.programs(element: element, prefix: prefix, programs))
+    let checks = try predefinedRules(typeRules, setElement: setElement, this: this)
+    if !checks.isEmpty {
+      value.rules.append(.rules(element: element, prefix: prefix, checks))
     }
   }
 
@@ -315,13 +322,13 @@ final class Compiler {
     }
   }
 
-  /// The programs of the predefined expressions of each rule set in a type-specific rules message,
-  /// in field order, then extensions in number order, with the message as `rules` and the rule's
-  /// value as `rule`.
-  private func predefinedPrograms(
+  /// The predefined rules of each rule set in a type-specific rules message, in field order, then
+  /// extensions in number order: checked natively where they can be, and otherwise their
+  /// expressions' programs, with the message as `rules` and the rule's value as `rule`.
+  private func predefinedRules(
     _ typeRules: MessageValue, setElement: FieldPathElement, this: CELType
   )
-    throws(RuleError) -> [RuleProgram]
+    throws(RuleError) -> [RuleCheck]
   {
     let descriptor = typeRules.descriptor
     let extensions = (pool.extensions[descriptor.fullName] ?? [])
@@ -334,23 +341,35 @@ final class Compiler {
       throw RuleError("unknown rules in \(descriptor.fullName)")
     }
     let set = descriptor.fields.filter { typeRules.has($0) } + extensions
-    var programs: [RuleProgram] = []
+    let native = NativeBuilder(typeRules: typeRules, format: environments.format)
+    var checks: [RuleCheck] = []
     for ruleField in set {
       let predefined = try extensionRules(ruleField.options, Compiler.predefinedRules)
       let rules = try fullRules(predefined)
       if rules.isEmpty { continue }
+      let path = [setElement, Compiler.element(ruleField)]
+      if optimized, let nativeChecks = native.build(ruleField, rules, this: this, path: path) {
+        checks += nativeChecks.map(RuleCheck.native)
+        continue
+      }
       let ruleValue = typeRules.value(of: ruleField)
       if case .error(let error) = ruleValue {
         throw RuleError("cannot read \(descriptor.fullName): \(error.message)")
       }
-      programs += try compilePrograms(
+      // validate.proto's own rules read only its fields of `rules`, which folding keeps; a
+      // predefined rule may read the extensions it sets, which folding would drop.
+      var fold: [String: Value] = optimized ? ["rule": ruleValue] : [:]
+      if optimized && ruleField.fullName == nil {
+        fold["rules"] = .object(typeRules)
+      }
+      checks += try compilePrograms(
         rules,
         variables: VariableTypes(
           this: this, rules: .object(descriptor.fullName), rule: celType(of: ruleField)),
-        constants: ["rules": .object(typeRules), "rule": ruleValue],
-        path: [setElement, Compiler.element(ruleField)])
+        constants: ["rules": .object(typeRules), "rule": ruleValue], fold: fold, path: path
+      ).map(RuleCheck.cel)
     }
-    return programs
+    return checks
   }
 
   /// The plan of a map's keys or values, or a list's items, whose rules are the FieldRules in
@@ -392,8 +411,13 @@ final class Compiler {
 
   /// Compiles rules' expressions: type-checked with `variables`, and `now`, with `constants`
   /// bound, with each program's rule path `path`.
+  ///
+  /// The variables in `fold` are folded into the expressions as constants, and expressions that
+  /// are then constants that always pass are left out. An expression that cannot be folded is
+  /// compiled as it is, with the variables bound to their values.
   private func compilePrograms(
-    _ rules: [Rule], variables: VariableTypes, constants: [String: Value], path: [FieldPathElement]
+    _ rules: [Rule], variables: VariableTypes, constants: [String: Value],
+    fold: [String: Value] = [:], path: [FieldPathElement]
   ) throws(RuleError) -> [RuleProgram] {
     guard !rules.isEmpty else { return [] }
     let environment = try environments.environment(variables)
@@ -412,21 +436,57 @@ final class Compiler {
       case let output:
         throw RuleError("expression \(rule.id) outputs \(output), wanted either bool or string")
       }
+      var expression = checked
+      if !fold.isEmpty,
+        let folded = try? environment.optimize(
+          checked, .constantFolding(knownValues: CEL.Variables(fold)))
+      {
+        expression = folded
+      }
+      let text = expression.description
+      if optimized && (text == "true" || text == "\"\"") {
+        continue
+      }
       do {
         var options: [Program.Option] = [.optimize]
-        if !constants.isEmpty {
-          options.append(.globals(constants))
+        // Only the variables the expression still reads, once folded, are bound.
+        let globals = constants.filter { !optimized || Compiler.mentions(text, $0.key) }
+        if !globals.isEmpty {
+          options.append(.globals(globals))
         }
-        let program = try environment.program(checked, options: options)
+        let program = try environment.program(expression, options: options)
         programs.append(
           RuleProgram(
             program: program, id: rule.id, message: rule.message, expression: rule.expression,
-            path: path))
+            path: path, readsNow: !optimized || Compiler.mentions(text, "now")))
       } catch {
         throw RuleError("failed to compile expression \(rule.id): \(error.description)")
       }
     }
     return programs
+  }
+
+  /// Whether an expression's text, as `CheckedExpression` prints it, may read the variable `name`:
+  /// whether it has the name as a word, or cannot be printed, as a comprehension cannot.
+  static func mentions(_ text: String, _ name: String) -> Bool {
+    if text == "<unprintable>" {
+      return true
+    }
+    func isIdentifier(_ c: UInt8) -> Bool {
+      c == UInt8(ascii: "_") || (c >= 0x30 && c <= 0x39)
+        || ((c | 0x20) >= 0x61 && (c | 0x20) <= 0x7a)
+    }
+    let text = Array(text.utf8)
+    let word = Array(name.utf8)
+    guard text.count >= word.count else { return false }
+    for start in 0...(text.count - word.count)
+    where text[start..<(start + word.count)].elementsEqual(word)
+      && (start == 0 || !isIdentifier(text[start - 1]))
+      && (start + word.count == text.count || !isIdentifier(text[start + word.count]))
+    {
+      return true
+    }
+    return false
   }
 
   /// An expression's parse, which each rule field's expressions share.
@@ -594,6 +654,8 @@ extension MessageValue {
 final class EnvironmentCache: Sendable {
   private let base: Environment
   private let environments = Mutex<[Compiler.VariableTypes: Environment]>([:])
+  /// The program that formats natively checked rules' messages, made when first needed.
+  private let formatter = Mutex<Program?>(nil)
 
   init(provider: PoolTypeProvider) throws(DescriptorSetError) {
     do {
@@ -601,6 +663,31 @@ final class EnvironmentCache: Sendable {
     } catch {
       throw DescriptorSetError("cannot make the CEL environment: \(error)")
     }
+  }
+
+  /// A message template formatted with arguments as CEL's `format` formats them, or `nil` if it
+  /// cannot be: the message of a natively checked rule, as its expression would give it.
+  func format(_ template: String, _ args: [Value]) -> String? {
+    let program: Program
+    if let formatter = formatter.withLock({ $0 }) {
+      program = formatter
+    } else {
+      do {
+        let environment = try base.extending(options: [
+          .variable("template", .string), .variable("args", .list(.dyn)),
+        ])
+        program = try environment.program(environment.compile("template.format(args)"))
+      } catch {
+        return nil
+      }
+      formatter.withLock { $0 = program }
+    }
+    guard
+      case .string(let message)? = try? program.evaluate([
+        "template": .string(template), "args": .list(ArrayList(args)),
+      ]).value
+    else { return nil }
+    return message
   }
 
   func environment(_ variables: Compiler.VariableTypes) throws(RuleError) -> Environment {

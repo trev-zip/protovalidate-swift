@@ -10,6 +10,8 @@ internal import ProtoWire
 /// from.
 final class DescriptorPool: Sendable {
   let messages: [String: MessageDescriptor]
+  /// The set's message types, which message fields refer to by index (``MessageRef/message(_:)``).
+  let messageList: [MessageDescriptor]
   let enums: [String: EnumDescriptor]
   /// Extensions by the full name of the message they extend.
   let extensions: [String: [FieldDescriptor]]
@@ -33,10 +35,16 @@ final class DescriptorPool: Sendable {
       for file in files {
         for m in file.messages { rawMessages[m.fullName] = m }
       }
-      let resolver = Resolver(rawMessages: rawMessages, enums: enums)
+      let names = rawMessages.keys.sorted()
+      let resolver = Resolver(
+        rawMessages: rawMessages, enums: enums,
+        indices: Dictionary(uniqueKeysWithValues: names.enumerated().map { ($1, $0) }))
       var messages: [String: MessageDescriptor] = [:]
-      for (name, raw) in rawMessages {
-        messages[name] = try resolver.message(raw)
+      var messageList: [MessageDescriptor] = []
+      for name in names {
+        let message = try resolver.message(rawMessages[name]!)
+        messages[name] = message
+        messageList.append(message)
       }
       var extensions: [String: [FieldDescriptor]] = [:]
       for file in files {
@@ -54,6 +62,7 @@ final class DescriptorPool: Sendable {
         messages[m.fullName] = m
       }
       self.messages = messages
+      self.messageList = messageList
       self.enums = enums
       self.extensions = extensions
       utf8Plan = UTF8Plan(messages: messages, extensions: extensions)
@@ -143,6 +152,15 @@ enum FieldKind: Sendable {
   case map(key: FieldDescriptor, value: FieldDescriptor)
 }
 
+/// A message field's type, resolved when its pool is made, so that its values are decoded without
+/// looking the type up by name.
+enum MessageRef: Sendable {
+  /// A type CEL has a value of its own for.
+  case wellKnown(WellKnown.Kind)
+  /// Another type: the pool's ``DescriptorPool/messageList`` at this index.
+  case message(Int)
+}
+
 /// A field, or an extension.
 final class FieldDescriptor: Sendable {
   let name: String
@@ -166,11 +184,15 @@ final class FieldDescriptor: Sendable {
   let options: ArraySlice<UInt8>
   /// The value of an unset scalar field: a proto2 default, or the type's zero.
   let defaultValue: Value
+  /// The type of a message field, resolved.
+  let messageRef: MessageRef?
 
+  /// A field; `messageIndex` is the index of a message field's type in its pool's
+  /// ``DescriptorPool/messageList``, which a well-known type needs none of.
   init(
     name: String, fullName: String?, qualifiedName: String, number: Int32, type: FieldType,
     kind: FieldKind, isRepeated: Bool, hasPresence: Bool, validatesUTF8: Bool, oneofIndex: Int?,
-    options: ArraySlice<UInt8>, defaultValue: Value
+    options: ArraySlice<UInt8>, defaultValue: Value, messageIndex: Int? = nil
   ) {
     self.name = name
     self.fullName = fullName
@@ -184,6 +206,12 @@ final class FieldDescriptor: Sendable {
     self.oneofIndex = oneofIndex
     self.options = options
     self.defaultValue = defaultValue
+    if case .message(let name) = kind {
+      messageRef =
+        WellKnown.Kind(name).map(MessageRef.wellKnown) ?? messageIndex.map(MessageRef.message)
+    } else {
+      messageRef = nil
+    }
   }
 
   /// Whether the field is a map.
@@ -454,6 +482,8 @@ private struct RawField {
 private struct Resolver {
   let rawMessages: [String: RawMessage]
   let enums: [String: EnumDescriptor]
+  /// The index of each message type in the pool's list of them.
+  let indices: [String: Int]
 
   func message(_ raw: RawMessage) throws(DescriptorSetError) -> MessageDescriptor {
     var fields: [FieldDescriptor] = []
@@ -505,7 +535,7 @@ private struct Resolver {
       name: raw.name, fullName: raw.fullName, qualifiedName: raw.qualifiedName, number: raw.number,
       type: type, kind: kind, isRepeated: raw.isRepeated, hasPresence: raw.hasPresence,
       validatesUTF8: raw.validatesUTF8, oneofIndex: raw.oneofIndex, options: raw.options,
-      defaultValue: try defaultValue(raw, kind))
+      defaultValue: try defaultValue(raw, kind), messageIndex: indices[raw.typeName])
   }
 
   /// The value of an unset field: a proto2 default as protoc writes it, or the type's zero.

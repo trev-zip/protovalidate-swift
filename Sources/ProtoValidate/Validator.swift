@@ -59,11 +59,19 @@ public final class Validator: Sendable {
   /// The compiled rules of the message type `typeName`, compiled again rather than taken from the
   /// cache, and not added to it: what the benchmarks time as compiling a type. The CEL environments
   /// the rules are checked in are still the validator's, made once for each set of variables.
-  package func compileUncached(_ typeName: String) throws(CompilationError) -> CompiledType {
+  ///
+  /// Unless `optimized`, every rule is compiled as its CEL expression, with nothing checked
+  /// natively or folded in, and every variable bound: what the tests check the optimized rules
+  /// against.
+  package func compileUncached(_ typeName: String, optimized: Bool = true)
+    throws(CompilationError)
+    -> CompiledType
+  {
     guard let descriptor = pool.message(typeName) else {
       throw CompilationError("unknown message type: \(typeName)")
     }
-    let plans = Compiler(pool: pool, environments: environments).compile(descriptor)
+    let plans = Compiler(pool: pool, environments: environments, optimized: optimized)
+      .compile(descriptor)
     return CompiledType(
       typeName: typeName, descriptor: descriptor, plans: plans, pool: pool,
       utf8Node: pool.utf8Plan.types[typeName])

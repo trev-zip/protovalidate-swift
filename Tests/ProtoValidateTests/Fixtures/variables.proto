@@ -1,0 +1,44 @@
+syntax = "proto2";
+
+// Rules that read `now` and `rules`, which the tests check are bound for the programs that read
+// them. proto2, as only it extends the rules messages with predefined rules.
+package variables.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// Predefined rules that read `rules`, which is not folded into them, as it may hold extensions.
+extend buf.validate.StringRules {
+  repeated string banned = 1161 [(buf.validate.predefined).cel = {
+    id: "string.banned"
+    expression: "getField(rules, 'variables.v1.banned').exists(b, b == this) ? 'is banned' : ''"
+  }];
+  optional bool not_banned_prefix = 1162 [(buf.validate.predefined).cel = {
+    id: "string.not_banned_prefix"
+    expression: "rule && this.startsWith(getField(rules, 'variables.v1.banned')[0]) ? 'starts banned' : ''"
+  }];
+}
+
+// Rules that read `now` and `rules`, in macros and out of them, each bound only for the programs
+// that read it.
+message Variables {
+  option (buf.validate.message).cel = {
+    id: "items.past"
+    message: "every item must be in the past"
+    expression: "this.items.all(t, t < now)"
+  };
+
+  repeated google.protobuf.Timestamp items = 1 [(buf.validate.field).cel = {
+    id: "items.some_past"
+    message: "an item must be in the past"
+    expression: "this.exists(t, t < now)"
+  }];
+  optional string name = 2 [
+    (buf.validate.field).string.(banned) = "ab",
+    (buf.validate.field).string.(banned) = "cd",
+    (buf.validate.field).string.(not_banned_prefix) = true
+  ];
+  optional google.protobuf.Timestamp lt_now = 3 [(buf.validate.field).timestamp.lt_now = true];
+  // Folds to an expression that always passes, which is left out.
+  optional google.protobuf.Timestamp gt_now_off = 4 [(buf.validate.field).timestamp.gt_now = false];
+}

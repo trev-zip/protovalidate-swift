@@ -176,6 +176,12 @@ enum ProtoValidateLibrary {
     var keys = Set<MapKey>()
     var doubles = Set<UInt64>()
     var bytes = Set<[UInt8]>()
+    // A list's elements are of one type, so one set holds them all.
+    switch list.element(at: 0) {
+    case .double: doubles.reserveCapacity(count)
+    case .bytes: bytes.reserveCapacity(count)
+    default: keys.reserveCapacity(count)
+    }
     for i in 0..<count {
       let element = list.element(at: i)
       let inserted: Bool

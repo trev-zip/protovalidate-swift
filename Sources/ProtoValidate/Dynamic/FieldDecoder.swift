@@ -29,26 +29,29 @@ struct FieldDecoder {
       }
       return .map(map)
     case .message(let type):
+      guard let ref = field.messageRef else {
+        throw WireError("unknown message type: \(type)")
+      }
       if field.isRepeated {
         var values: [Value] = []
         values.reserveCapacity(occurrences.count)
         for occurrence in occurrences {
-          values.append(try messageValue(type, try occurrence.payload(in: bytes)))
+          values.append(try messageValue(ref, try occurrence.payload(in: bytes)))
         }
         return .list(ArrayList(values))
       }
       switch occurrences.count {
       case 0:
-        return unsetMessage(type)
+        return unsetMessage(ref)
       case 1:
-        return try messageValue(type, try occurrences.first!.payload(in: bytes))
+        return try messageValue(ref, try occurrences.first!.payload(in: bytes))
       default:
         // A message that appears more than once is their merge, which is their concatenation.
         var merged: [UInt8] = []
         for occurrence in occurrences {
           merged.append(contentsOf: try occurrence.payload(in: bytes))
         }
-        return try messageValue(type, merged[...])
+        return try messageValue(ref, merged[...])
       }
     case .scalar(let type):
       return try scalarField(field, type, occurrences, in: bytes)
@@ -159,8 +162,8 @@ struct FieldDecoder {
 
   /// A message's encoding as a value: its well-known value, or the message.
   func messageValue(_ type: String, _ bytes: ArraySlice<UInt8>) throws(WireError) -> Value {
-    if let value = try wellKnownValue(type, bytes) {
-      return value
+    if let kind = WellKnown.Kind(type) {
+      return try wellKnownValue(kind, bytes)
     }
     guard let descriptor = pool.message(type) else {
       throw WireError("unknown message type: \(type)")
@@ -168,20 +171,35 @@ struct FieldDecoder {
     return .object(try MessageValue(pool: pool, descriptor: descriptor, bytes: bytes))
   }
 
+  /// A message's encoding as a value, of a type resolved by its field.
+  func messageValue(_ ref: MessageRef, _ bytes: ArraySlice<UInt8>) throws(WireError) -> Value {
+    switch ref {
+    case .wellKnown(let kind):
+      return try wellKnownValue(kind, bytes)
+    case .message(let index):
+      return .object(
+        try MessageValue(pool: pool, descriptor: pool.messageList[index], bytes: bytes))
+    }
+  }
+
   /// The value of an unset message field.
   func unsetMessage(_ type: String) -> Value {
-    switch type {
-    case WellKnown.timestamp: return .timestamp(CELTimestamp(secondsSinceEpoch: 0))
-    case WellKnown.duration: return .duration(CELDuration(nanoseconds: 0))
-    case WellKnown.value, WellKnown.any: return .null
-    case WellKnown.struct: return .map(OrderedMap())
-    case WellKnown.listValue: return .list(ArrayList())
-    default:
-      if WellKnown.wrapperType(type) != nil {
-        return .null
-      }
-      guard let descriptor = pool.message(type) else { return .null }
-      return .object(MessageValue(empty: descriptor, pool: pool))
+    if let kind = WellKnown.Kind(type) {
+      return unsetMessage(.wellKnown(kind))
+    }
+    guard let descriptor = pool.message(type) else { return .null }
+    return .object(MessageValue(empty: descriptor, pool: pool))
+  }
+
+  /// The value of an unset message field, of a type resolved by the field.
+  func unsetMessage(_ ref: MessageRef) -> Value {
+    switch ref {
+    case .wellKnown(.timestamp): .timestamp(CELTimestamp(secondsSinceEpoch: 0))
+    case .wellKnown(.duration): .duration(CELDuration(nanoseconds: 0))
+    case .wellKnown(.value), .wellKnown(.any), .wellKnown(.wrapper): .null
+    case .wellKnown(.struct): .map(OrderedMap())
+    case .wellKnown(.listValue): .list(ArrayList())
+    case .message(let index): .object(MessageValue(empty: pool.messageList[index], pool: pool))
     }
   }
 }
@@ -189,11 +207,14 @@ struct FieldDecoder {
 /// The text of a string's bytes: decoded strictly, failing on invalid UTF-8, when `utf8Field` names
 /// the field that must hold valid UTF-8, and with each invalid sequence replaced by U+FFFD otherwise.
 func decodeString(_ bytes: ArraySlice<UInt8>, utf8Field: String?) throws(WireError) -> String {
-  guard let utf8Field else {
-    return String(decoding: bytes, as: UTF8.self)
+  // Decoded from the contiguous bytes, which String specializes, and valid if no sequence was
+  // replaced, which would change the bytes.
+  let (text, valid) = bytes.withUnsafeBufferPointer { buffer in
+    var text = String(decoding: buffer, as: UTF8.self)
+    return (text, utf8Field == nil || text.withUTF8 { $0.elementsEqual(buffer) })
   }
-  guard let text = String(validating: bytes, as: UTF8.self) else {
-    throw invalidUTF8(utf8Field)
+  guard valid else {
+    throw invalidUTF8(utf8Field ?? "")
   }
   return text
 }
