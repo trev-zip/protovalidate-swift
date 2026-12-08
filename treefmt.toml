@@ -8,3 +8,8 @@ includes = ["*.nix"]
 command = "oxfmt"
 options = ["--write"]
 includes = ["*.json", "*.jsonc", "*.yaml", "*.toml", "*.md"]
+
+[formatter.swift-format]
+command = "swift-format"
+options = ["format", "--in-place", "--parallel"]
+includes = ["*.swift"]

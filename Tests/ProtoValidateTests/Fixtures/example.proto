@@ -1,0 +1,129 @@
+syntax = "proto3";
+
+package example.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/wrappers.proto";
+
+message User {
+  option (buf.validate.message).cel = {
+    id: "user.name_not_email"
+    message: "name must not be the email"
+    expression: "this.name != this.email"
+  };
+
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string email = 2 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string.email = true
+  ];
+  repeated string tags = 3 [(buf.validate.field).repeated.items.string.max_len = 3];
+  map<string, int32> scores = 4 [(buf.validate.field).map.values.int32.gte = 0];
+  Address address = 5;
+}
+
+message Address {
+  string city = 1 [(buf.validate.field).required = true];
+}
+
+message NoRules {
+  string anything = 1;
+}
+
+message BadRule {
+  string value = 1 [(buf.validate.field).cel = {
+    id: "bad"
+    expression: "this +"
+  }];
+}
+
+// A type whose rules are all in a type it contains.
+message Account {
+  Address address = 1;
+}
+
+// A type whose fields are of types without rules, which leave it nothing to check.
+message Bundle {
+  NoRules one = 1;
+  repeated NoRules many = 2;
+  map<string, NoRules> by_name = 3;
+  Bundle self = 4;
+}
+
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  COLOR_RED = 1;
+  COLOR_GREEN = 2;
+}
+
+// Every kind of field, for the decoder and the CEL bridge.
+message Scalars {
+  double f_double = 1;
+  float f_float = 2;
+  int32 f_int32 = 3;
+  int64 f_int64 = 4;
+  uint32 f_uint32 = 5;
+  uint64 f_uint64 = 6;
+  sint32 f_sint32 = 7;
+  sint64 f_sint64 = 8;
+  fixed32 f_fixed32 = 9;
+  fixed64 f_fixed64 = 10;
+  sfixed32 f_sfixed32 = 11;
+  sfixed64 f_sfixed64 = 12;
+  bool f_bool = 13;
+  string f_string = 14;
+  bytes f_bytes = 15;
+  Color f_color = 16;
+  optional int32 f_optional = 17;
+  repeated int32 r_int32 = 18;
+  repeated sint64 r_sint64 = 19;
+  repeated double r_double = 20;
+  repeated string r_string = 21;
+  map<int64, string> m_int64 = 22;
+  map<bool, Address> m_bool = 23;
+  oneof choice {
+    string choice_string = 24;
+    Address choice_address = 25;
+  }
+}
+
+// The well-known types CEL has values of its own for.
+message WellKnown {
+  google.protobuf.Timestamp timestamp = 1;
+  google.protobuf.Duration duration = 2;
+  google.protobuf.Int64Value int64_value = 3;
+  google.protobuf.StringValue string_value = 4;
+  google.protobuf.Any any = 5;
+  google.protobuf.Struct struct = 6;
+  google.protobuf.Value value = 7;
+  google.protobuf.ListValue list = 8;
+}
+
+// Rules on oneofs, enums, Anys and nested items.
+message Choices {
+  oneof kind {
+    option (buf.validate.oneof).required = true;
+    string text = 1;
+    int64 number = 2;
+  }
+  Color color = 3 [(buf.validate.field).enum.defined_only = true];
+  google.protobuf.Any detail = 4 [(buf.validate.field).any = {
+    in: ["type.googleapis.com/example.v1.Address"]
+  }];
+  repeated Address addresses = 5;
+  map<int64, Address> by_id = 6 [(buf.validate.field).map.keys.int64.gt = 0];
+  google.protobuf.Timestamp when = 7 [(buf.validate.field).timestamp.lt_now = true];
+}
+
+message MessageOneof {
+  option (buf.validate.message).oneof = {
+    fields: ["a", "b"]
+    required: true
+  };
+  string a = 1;
+  string b = 2;
+}

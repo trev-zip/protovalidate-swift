@@ -13,3 +13,9 @@ nix:
       - any-glob-to-any-file:
           - "**/*.nix"
           - "**/flake.lock"
+
+swift:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.swift"
+          - Package.resolved

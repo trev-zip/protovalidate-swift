@@ -18,12 +18,18 @@
       inputs.systems.follows = "systems";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # protovalidate's conformance tests, which the conformance check runs
+    protovalidate = {
+      url = "github:bufbuild/protovalidate";
+      flake = false;
+    };
   };
 
   outputs =
     {
       self,
       trevpkgs,
+      protovalidate,
       ...
     }:
     trevpkgs.libs.mkFlake (
@@ -33,7 +39,17 @@
         devShells = {
           default = pkgs.mkShell {
             shellHook = pkgs.trev.shellhook.ref;
+            # Tests/ProtoValidateTests/Fixtures/generate.sh reads buf/validate/validate.proto from here
+            env.PROTOVALIDATE = "${protovalidate}";
             packages = with pkgs; [
+              # swift
+              swift
+              swiftpm
+              swift-format
+
+              # protobuf, for the test fixtures
+              protobuf
+
               vscode-json-languageserver # json
               yaml-language-server # yaml
               tombi # toml
@@ -75,17 +91,65 @@
           };
         };
 
+        # nix build [#...]
+        packages = {
+          protovalidate-swift = pkgs.callPackage ./nix/package.nix { };
+          protovalidate-conformance = pkgs.callPackage ./nix/conformance.nix {
+            protovalidateSrc = protovalidate;
+          };
+        };
+
         # nix fmt
         formatter = pkgs.treefmt.withConfig {
           configFile = ./treefmt.toml;
           runtimeInputs = with pkgs; [
             nixfmt
             oxfmt
+            swift-format
           ];
         };
 
         # nix flake check
         checks = pkgs.trev.libs.mkChecks {
+          # The package builds and runs the tests.
+          swift = self.packages.${system}.protovalidate-swift;
+
+          swift-format = {
+            root = ./.;
+            filter = file: file.hasExt "swift";
+            packages = with pkgs; [
+              swift-format
+            ];
+            script = ''
+              swift-format lint --strict --parallel --recursive .
+            '';
+          };
+
+          # protovalidate's conformance tests, with exact violation messages and compilation
+          # errors told from runtime ones.
+          conformance = {
+            packages = [
+              self.packages.${system}.protovalidate-conformance
+              self.packages.${system}.protovalidate-swift
+            ];
+            script = ''
+              protovalidate-conformance --strict_message --strict_error --timeout 600s \
+                "$(command -v protovalidate-conformance-swift)"
+            '';
+          };
+
+          # The tests' descriptors are what Tests/ProtoValidateTests/Fixtures/generate.sh makes of
+          # their protos.
+          fixtures = {
+            root = ./Tests/ProtoValidateTests/Fixtures;
+            packages = with pkgs; [
+              protobuf
+            ];
+            script = ''
+              PROTOVALIDATE=${protovalidate} bash generate.sh "$TMPDIR/fixtures.binpb"
+              cmp fixtures.binpb "$TMPDIR/fixtures.binpb"
+            '';
+          };
 
           nix = {
             root = ./.;

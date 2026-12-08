@@ -4,7 +4,55 @@
 [![vulnerable](https://trev.zip/llc/protovalidate-swift/actions/workflows/vulnerable.yaml/badge.svg?branch=main&logo=forgejo&logoColor=%23bac2de&label=vulnerable&labelColor=%23313244)](https://trev.zip/llc/protovalidate-swift/actions?workflow=vulnerable.yaml)
 [![nixpkgs](https://shields.trev.zip/endpoint?url=https%3A%2F%2Fnix-shield.trev.zip%2Fbadge%3Furl%3Dhttps%253A%252F%252Ftrev.zip%252Fllc%252Fprotovalidate-swift%252Fraw%252Fbranch%252Fmain%252Fflake.lock%26input%3Dnixpkgs&logoColor=%23bac2de&labelColor=%23313244&color=%235277C3)](https://nixos.org/)
 
-protovalidate for Swift
+[protovalidate](https://protovalidate.com) for Swift: checks protobuf messages against the `buf.validate` rules of their descriptors, and reports the rules they break, on [cel-swift](https://github.com/lustefaniak/cel-swift). It passes protovalidate's conformance suite, with exact violation messages and compilation errors told from runtime ones.
+
+> [!NOTE]
+> pre-1.0: the API may change between minor versions
+
+```swift
+.package(url: "https://trev.zip/llc/protovalidate-swift", from: "0.1.0")
+```
+
+```swift
+import ProtoValidate
+
+let validator = try Validator(descriptorSet: descriptorSet)  // FileDescriptorSet bytes
+let users = try validator.compile("example.v1.User")         // compiled once, cached
+do {
+  try users.validate(encoded)
+} catch let error as ValidationError {
+  for violation in error.violations {
+    print(violation.ruleID, violation.message)  // string.min_len, must be at least 1 characters
+  }
+}
+```
+
+Messages are checked in their encoded form, described by a `FileDescriptorSet` that includes `buf/validate/validate.proto` (`protoc --include_imports --descriptor_set_out`, or `buf build -o`), so any protobuf library's messages can be checked, and the library itself needs none.
+
+`validate` throws one of three errors:
+
+- `ValidationError`: the message breaks rules. Its violations carry what `buf.validate.Violation` carries: the field path, the rule path, the rule ID, the message, and whether the rule is on a map key. `Violation.encode(_:)` encodes them as a `buf.validate.Violations` message, for an error's details
+- `CompilationError`: the rules cannot be compiled, such as a CEL expression that does not parse, or rules for another type of field. `compile` also throws it for a type the descriptor set does not have; other rules that cannot be compiled fail the messages that reach them
+- `RuntimeError`: the rules cannot be evaluated, or the message cannot be decoded
+
+`CompiledType.hasRules` says whether a type has any rules, its own or those of the types it contains; without any, `validate` passes every message without decoding it.
+
+## design
+
+- **runtime rules**: the rules are read from message descriptors at runtime, as protovalidate-go, -java and -python do, rather than generated. A message type's rules are compiled once, the first time it is seen, and reused for every message of that type. The standard rules are the CEL expressions in `validate.proto`'s predefined-rule options, read from the descriptors
+- **encoded messages**: a message's fields are indexed in one pass over its bytes, and decoded only when a rule reads them. `ProtoWire` is the wire format, read and written, and `DescriptorPool` decodes the `FileDescriptorSet` by hand, resolving proto2, proto3 and editions features, so the library does not depend on swift-protobuf
+- **CEL**: expressions are type-checked and run by cel-swift's `CEL` and `CELExtensions`, with messages exposed through its public `TypeProvider` and `ObjectValue` protocols, and programs compiled with `optimize`, so constant patterns are compiled once. `matches()` runs on cel-swift's port of Go's `regexp`: RE2 syntax, in time linear in the subject
+- **concurrency**: a `Validator` and its `CompiledType`s are `Sendable`, and one validator checks messages from any number of tasks at once
+- **portability**: no Foundation; the wall clock that `now` reads is `clock_gettime`. The platforms are macOS 15, iOS 18, tvOS 18, watchOS 11 and visionOS 2, for `Synchronization`'s `Mutex`, and Linux
+- **conformance**: tested against [protovalidate](https://github.com/bufbuild/protovalidate)'s conformance suite by `nix flake check`, which runs `protovalidate-conformance --strict_message --strict_error` against `protovalidate-conformance-swift`. This is the Swift twin of [protovalidate-erlang](https://trev.zip/llc/protovalidate-erlang), whose design it follows
+
+## TrevRPC
+
+[TrevRPC](https://trev.zip/llc/TrevRPC)'s Swift client is to use protovalidate-swift for request validation. That waits on cel-swift: it pins swift-protobuf to `.upToNextMinor(from: "1.37.0")`, which SwiftPM resolves even when only the dependency-free `CEL` product is used, so it cannot share a package graph with TrevRPC's swift-protobuf 1.42. Loosening that pin is being asked for upstream.
+
+## License
+
+MIT. The address and URI checks and the CEL functions are ported from protovalidate-go's, under its Apache-2.0 license, and keep its copyright headers.
 
 ## contributing
 
