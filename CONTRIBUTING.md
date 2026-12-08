@@ -30,6 +30,17 @@ SWT_SWIFT_ERROR_BACKTRACING_ENABLED=0 swift test
 
 swift-testing captures a backtrace for every thrown error, which crashes the test runner with the nixpkgs toolchain on Linux, hence the variable.
 
+### apple platforms
+
+the check workflow's `apple` job tests the package with Apple's toolchain on macOS and in the iOS simulator. to do the same on a Mac, outside the development shell so that `swift` is Apple's (the simulator needs Xcode, not just the Command Line Tools):
+
+```sh
+swift test
+xcodebuild test -scheme protovalidate-swift-Package -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
+name any installed iPhone simulator (`xcrun simctl list devices available`). the conformance suite runs on macOS as below, with the harness from Nix
+
 ### conformance
 
 protovalidate's conformance suite, against the executor built from this checkout:

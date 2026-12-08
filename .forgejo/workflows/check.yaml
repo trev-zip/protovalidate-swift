@@ -26,3 +26,67 @@ jobs:
 
       - name: Check
         run: nix flake check
+
+  # The package on Apple's toolchain rather than nixpkgs': built and tested with Apple's Swift on
+  # macOS and in the iOS simulator, and the conformance suite run against the macOS executor. Only
+  # the conformance harness comes from Nix; no development shell is entered, so `swift` is the
+  # active developer directory's and the simulator is Xcode's. jq is macOS's own.
+  apple:
+    # zizmor: ignore[excessive-permissions]
+    runs-on: macos-27
+    timeout-minutes: 60
+    steps:
+      - name: Initialize
+        uses: spotdemo4/nix-init@572569d9aa135d0d439a0b07cb819a0f4862c380 # v1.83.0
+        with:
+          github_token: ${{ secrets.GH_TOKEN }}
+          niks3_url: https://niks3.trev.zip
+
+      - name: Print toolchain
+        run: |
+          sw_vers
+          xcode-select --print-path
+          xcrun --find swift
+          swift --version
+
+      - name: Test on macOS
+        run: swift test
+
+      - name: Run the conformance suite on macOS
+        run: |
+          swift build -c release --product protovalidate-conformance-swift
+          harness=$(nix build --no-link --print-out-paths .#protovalidate-conformance)
+          "$harness/bin/protovalidate-conformance" --strict_message --strict_error --timeout 600s \
+            "$(swift build -c release --show-bin-path)/protovalidate-conformance-swift"
+
+      # The simulator needs Xcode, which the active developer directory need not be, so the newest
+      # one installed is used, with the newest iOS runtime's first iPhone. The tests read their
+      # fixtures from the checkout by path, which the simulator can reach.
+      - name: Test in the iOS simulator
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -n 1)
+          if [ -z "$xcode" ]; then
+            echo "no Xcode is installed in /Applications" >&2
+            exit 1
+          fi
+          export DEVELOPER_DIR="$xcode/Contents/Developer"
+          xcodebuild -version
+          runtime=$(xcrun simctl list runtimes available --json | jq -r '
+            [.runtimes[] | select(.platform == "iOS")]
+            | max_by(.version | split(".") | map(tonumber)) | .identifier // empty')
+          if [ -z "$runtime" ]; then
+            echo "no iOS simulator runtime is installed" >&2
+            exit 1
+          fi
+          device=$(xcrun simctl list devices available --json | jq -r --arg runtime "$runtime" '
+            [.devices[$runtime][]? | select(.name | startswith("iPhone"))]
+            | first | select(.) | "\(.udid) \(.name)"')
+          if [ -z "$device" ]; then
+            echo "no iPhone simulator is available on $runtime" >&2
+            exit 1
+          fi
+          echo "simulator: $device ($runtime)"
+          xcodebuild test \
+            -scheme protovalidate-swift-Package \
+            -destination "id=${device%% *}" \
+            -derivedDataPath "$RUNNER_TEMP/derived-data"
