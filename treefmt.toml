@@ -8,6 +8,8 @@ includes = ["*.nix"]
 command = "oxfmt"
 options = ["--write"]
 includes = ["*.json", "*.jsonc", "*.yaml", "*.toml", "*.md"]
+# gomod2nix writes the Go modules' dependencies.
+excludes = ["**/gomod2nix.toml"]
 
 [formatter.swift-format]
 command = "swift-format"

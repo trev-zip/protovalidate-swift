@@ -66,7 +66,7 @@ Tests/ProtoValidateTests/Fixtures/generate.sh
 nix run .#bench -- -quick   # a few short samples of each, to check that they run
 ```
 
-`nix flake check` runs that quick run as `bench-run`, which fails if Swift and Go disagree on a result, and checks the Go and the protos' formatting as `bench-lint`. after changing `bench/go/go.mod`, update `vendorHash` in `bench/default.nix` by hand: Renovate does not, so its Go updates are not automerged. `bench/proto/bench.proto`, `bench/cel.tsv` and `bench/go/cases.go` are protovalidate-erlang's too: change them in both
+`nix flake check` runs that quick run as `bench-run`, which fails if Swift and Go disagree on a result, and checks the Go and the protos' formatting as `bench-lint`. after changing `bench/go/go.mod` or updating the `protovalidate` input, whose conformance harness is a go module too, update `bench/go/go.sum` and the modules' `gomod2nix.toml` with `nix run .#update-go-deps`, as Renovate does. `bench/proto/bench.proto`, `bench/cel.tsv` and `bench/go/cases.go` are protovalidate-erlang's too: change them in both
 
 ### check
 

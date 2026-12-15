@@ -7,6 +7,8 @@
   "platform": "forgejo",
   "endpoint": "https://trev.zip/api/v1",
   "repositories": ["llc/protovalidate-swift"],
+  // the postUpgradeTasks below, which update the Go modules' dependencies
+  "allowedCommands": ["^nix run \\.#update-go-deps$"],
 
   // repository
   "extends": ["config:recommended"],
@@ -26,7 +28,13 @@
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true,
-    "schedule": ["* * * * 0"] // sunday
+    "schedule": ["* * * * 0"], // sunday
+    // it updates the protovalidate input, whose tools module nix/conformance builds from
+    // nix/conformance/gomod2nix.toml, which update-go-deps writes
+    "postUpgradeTasks": {
+      "commands": ["nix run .#update-go-deps"],
+      "executionMode": "branch"
+    }
   },
   "packageRules": [
     {
@@ -47,14 +55,18 @@
       "addLabels": ["actions"]
     },
 
-    // bench/go is the benchmarks' Go side, whose vendored dependencies bench/default.nix has
-    // the hash of, which Renovate does not update, so the update's checks fail until it is
-    // updated by hand and it is not automerged
+    // bench/go is the benchmarks' Go side. Renovate's go mod tidy can't load its packages, as
+    // they import the messages' Go code, which isn't in the repository, so update-go-deps
+    // generates it, then updates go.sum and gomod2nix.toml, whose entry per module keeps
+    // updates from conflicting
     {
       "matchManagers": ["gomod"],
       "addLabels": ["go"],
-      "postUpdateOptions": ["gomodTidy"],
-      "automerge": false
+      "skipArtifactsUpdate": true,
+      "postUpgradeTasks": {
+        "commands": ["nix run .#update-go-deps"],
+        "executionMode": "branch"
+      }
     }
   ]
 }

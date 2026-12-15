@@ -42,6 +42,6 @@ to see where Swift's time goes, run `bench-swift` with a filter under `perf reco
 - [`cel.tsv`](cel.tsv): the CEL expressions, and the variables they're evaluated with
 - [`swift/main.swift`](swift/main.swift): the Swift side, the package's `protovalidate-bench-swift` target
 - [`go`](go): the Go side, which writes the messages and compares the results
-- [`default.nix`](default.nix): the `bench` package. its Go module's dependencies are vendored by hash: after changing `go/go.mod`, update `vendorHash`
+- [`default.nix`](default.nix): the `bench` package. its Go module's dependencies are `go/gomod2nix.toml`'s: after changing `go/go.mod`, update `go/go.sum` and `go/gomod2nix.toml` with `nix run .#update-go-deps`, as Renovate does
 
 `proto/bench.proto`, `cel.tsv` and `go/cases.go` are protovalidate-erlang's: change them there too, so that the results still compare

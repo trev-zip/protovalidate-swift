@@ -58,7 +58,7 @@ When the pull request updates a dependency, such as a Renovate pull request that
 - **cel-swift:** pay particular attention to changes in its type checker, evaluator, standard library, regex engine, and the `ObjectValue` and `TypeProvider` protocols this library implements.
   - Note any change to its swift-protobuf requirement: TrevRPC can depend on this library only once cel-swift allows swift-protobuf releases after 1.37 (lustefaniak/cel-swift#9).
 - **The `protovalidate` flake input:** it brings `validate.proto`'s rules and the conformance suite. A new revision can add or change standard rules, their messages, or conformance cases.
-  - Check the predefined rules this library reads, and the harness's `vendorHash` in `nix/conformance.nix`.
+  - Check the predefined rules this library reads, and the harness's `nix/conformance/gomod2nix.toml`, which `nix run .#update-go-deps` writes.
 - For each of those notes, decide whether this repository is affected and how: it breaks something, it needs a code or documentation change, it fixes or improves something, or it does not apply because the repository does not use that feature. Name the code you checked.
 - Report every note that breaks something or needs a change as a finding. Summarize the notes that fix something here, especially security fixes, and briefly list the ones that do not apply.
 - If the description has no release notes, say so and review what you can.
