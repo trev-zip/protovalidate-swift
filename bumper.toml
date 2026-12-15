@@ -1,0 +1,14 @@
+#:schema https://trev.zip/llc/bumper/raw/branch/main/bumper.schema.json
+
+# The Nix package's version, which flake-release matches to the release tag. Package.swift has no
+# version of its own: SwiftPM reads it from the tag.
+paths = ["nix/package.nix"]
+
+# bench/go is a Go module, which would release with its own tag. The benchmarks aren't released.
+ignore-directories = ["bench"]
+
+# The library doesn't reach 1.0 on its own: breaking-change markers (`!`, a `BREAKING CHANGE:`
+# footer) are ignored, and a commit bumps by its type alone, so a breaking `feat!:` bumps the minor
+# version, a breaking `fix!:` only the patch, and a breaking `refactor!:` or `chore!:` doesn't
+# release at all. Until 1.0 a minor release may break, so mark a breaking change as `feat!:`.
+breaking-changes = false

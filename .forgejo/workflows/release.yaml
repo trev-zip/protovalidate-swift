@@ -31,3 +31,6 @@ jobs:
         env:
           GIT_TOKEN: ${{ secrets.DOCTOR_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+          # The flake has no default package. SwiftPM uses the library from its tags, so the release
+          # carries the conformance executor that protovalidate-swift's package installs.
+          PACKAGES: packages.x86_64-linux.protovalidate-swift
