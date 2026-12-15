@@ -20,9 +20,12 @@ let package = Package(
     .library(name: "ProtoValidate", targets: ["ProtoValidate"])
   ],
   dependencies: [
-    // Exact: cel-swift is pre-1.0, and its swift-protobuf pin (.upToNextMinor(from: "1.37.0"))
-    // is resolved even though only CEL and CELExtensions, which do not use it, are linked.
-    .package(url: "https://github.com/lustefaniak/cel-swift", exact: "0.1.1")
+    // Exact: cel-swift is pre-1.0. A fork of it, until a cel-swift release requires swift-protobuf
+    // from 1.37.0 (lustefaniak/cel-swift#10): 0.1.1 requires .upToNextMinor(from: "1.37.0"), which
+    // SwiftPM resolves even though only CEL and CELExtensions, which do not use swift-protobuf, are
+    // linked, so packages that need a later swift-protobuf, such as TrevRPC, could not depend on
+    // this library. 0.1.2-fork.1 is cel-swift's main, 0.1.1 and tooling changes, with that change.
+    .package(url: "https://trev.zip/forks/cel-swift", exact: "0.1.2-fork.1")
   ],
   targets: [
     .target(

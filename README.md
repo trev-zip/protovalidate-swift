@@ -53,7 +53,7 @@ Messages are checked in their encoded form, described by a `FileDescriptorSet` t
 
 ## TrevRPC
 
-[TrevRPC](https://trev.zip/llc/TrevRPC)'s Swift client is to use protovalidate-swift for request validation. That waits on cel-swift: it pins swift-protobuf to `.upToNextMinor(from: "1.37.0")`, which SwiftPM resolves even when only the dependency-free `CEL` product is used, so it cannot share a package graph with TrevRPC's swift-protobuf 1.42. Loosening that pin is being asked for upstream.
+[TrevRPC](https://trev.zip/llc/TrevRPC)'s Swift client is to use protovalidate-swift for request validation. cel-swift 0.1.1 requires swift-protobuf `.upToNextMinor(from: "1.37.0")`, which SwiftPM resolves even when only the dependency-free `CEL` product is used, so it cannot share a package graph with TrevRPC's swift-protobuf 1.42. Until a cel-swift release requires it `from: "1.37.0"`, as [lustefaniak/cel-swift#10](https://github.com/lustefaniak/cel-swift/pull/10) does, protovalidate-swift depends on [a fork](https://trev.zip/forks/cel-swift) with that change, tagged `0.1.2-fork.1`, and moves back to cel-swift once a release has it.
 
 ## License
 
