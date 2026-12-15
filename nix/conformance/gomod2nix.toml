@@ -68,8 +68,8 @@ cachePackages = [
 
 [mod]
   [mod.'cel.dev/cel-go']
-    version = 'v0.33.2'
-    hash = 'sha256-IBIKURmoS1nslzlQFgQaQKjzEYUhjTPTywIvwPqiDqU='
+    version = 'v0.33.4'
+    hash = 'sha256-GMRWHdIPPEfI5dHNQM0gc1fzE5Uf56TXkLThnBj3k18='
 
   [mod.'cel.dev/expr']
     version = 'v0.25.1'
@@ -84,8 +84,8 @@ cachePackages = [
     hash = 'sha256-5ah3BKPQKmudFLpYzzVG2Wu9Z65ZZZNfMxr3wGtE+Eg='
 
   [mod.'github.com/spf13/pflag']
-    version = 'v1.0.10'
-    hash = 'sha256-uDPnWjHpSrzXr17KEYEA1yAbizfcsfo5AyztY2tS6ZU='
+    version = 'v1.1.0'
+    hash = 'sha256-B7mjsUWaV/ltrpt8mGFyqeLQBpRd7Xcif019pAjWv+w='
 
   [mod.'github.com/stretchr/testify']
     version = 'v1.12.1'
@@ -100,8 +100,8 @@ cachePackages = [
     hash = 'sha256-1rLGU6YhOS3LeSkrCT40AmdO7uuE3TC6NhSYH99XyL4='
 
   [mod.'golang.org/x/sync']
-    version = 'v0.24.0'
-    hash = 'sha256-gViyLpsZFBKTEUtK6Li3m6plz5J/VCAcpTLymQVRpj4='
+    version = 'v0.25.0'
+    hash = 'sha256-exsN7AZ9kxJ+V5TK5XewgUVKAu3L0FqmNe95mlPMMSI='
 
   [mod.'golang.org/x/text']
     version = 'v0.22.0'
