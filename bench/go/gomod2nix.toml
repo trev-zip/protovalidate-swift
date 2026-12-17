@@ -68,8 +68,8 @@ cachePackages = [
     hash = 'sha256-HejuAT1YukZyM6EFk+mXyQWqSBHLZXE7tJjvZf6x+uI='
 
   [mod.'cel.dev/cel-go']
-    version = 'v0.33.4'
-    hash = 'sha256-GMRWHdIPPEfI5dHNQM0gc1fzE5Uf56TXkLThnBj3k18='
+    version = 'v0.33.5'
+    hash = 'sha256-zOerYpGWz7hMpgpbExS2U1v2weWRyezBWzaIExv02Sc='
 
   [mod.'cel.dev/expr']
     version = 'v0.25.3'
