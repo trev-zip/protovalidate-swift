@@ -3,6 +3,8 @@
 [![check](https://trev.zip/llc/protovalidate-swift/actions/workflows/check.yaml/badge.svg?branch=main&logo=forgejo&logoColor=%23bac2de&label=check&labelColor=%23313244)](https://trev.zip/llc/protovalidate-swift/actions?workflow=check.yaml)
 [![vulnerable](https://trev.zip/llc/protovalidate-swift/actions/workflows/vulnerable.yaml/badge.svg?branch=main&logo=forgejo&logoColor=%23bac2de&label=vulnerable&labelColor=%23313244)](https://trev.zip/llc/protovalidate-swift/actions?workflow=vulnerable.yaml)
 [![nixpkgs](https://shields.trev.zip/endpoint?url=https%3A%2F%2Fnix-shield.trev.zip%2Fbadge%3Furl%3Dhttps%253A%252F%252Ftrev.zip%252Fllc%252Fprotovalidate-swift%252Fraw%252Fbranch%252Fmain%252Fflake.lock%26input%3Dnixpkgs&logoColor=%23bac2de&labelColor=%23313244&color=%235277C3)](https://nixos.org/)
+[![swift](https://shields.trev.zip/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Ftrev-zip%2Fprotovalidate-swift%2Fbadge%3Ftype%3Dswift-versions&logo=swift&logoColor=%23bac2de&label=swift&labelColor=%23313244)](https://swiftpackageindex.com/trev-zip/protovalidate-swift)
+[![platforms](https://shields.trev.zip/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Ftrev-zip%2Fprotovalidate-swift%2Fbadge%3Ftype%3Dplatforms&logo=swift&logoColor=%23bac2de&label=platforms&labelColor=%23313244)](https://swiftpackageindex.com/trev-zip/protovalidate-swift)
 
 [protovalidate](https://protovalidate.com) for Swift: checks protobuf messages against the `buf.validate` rules of their descriptors, and reports the rules they break, on [cel-swift](https://github.com/lustefaniak/cel-swift). It passes protovalidate's conformance suite, with exact violation messages and compilation errors told from runtime ones.
 
