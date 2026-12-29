@@ -59,6 +59,21 @@ jobs:
           "$harness/bin/protovalidate-conformance" --strict_message --strict_error --timeout 600s \
             "$(swift build -c release --show-bin-path)/protovalidate-conformance-swift"
 
+      # SwiftPM builds for these with Xcode's SDKs, without a simulator. A dependency that doesn't
+      # declare one of them builds for its oldest release there, which can lack what it uses.
+      - name: Build for tvOS, watchOS and visionOS
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -n 1)
+          if [ -z "$xcode" ]; then
+            echo "no Xcode is installed in /Applications" >&2
+            exit 1
+          fi
+          export DEVELOPER_DIR="$xcode/Contents/Developer"
+          for platform in tvos:appletvos watchos:watchos xros:xros; do
+            xcrun swift build --scratch-path "$RUNNER_TEMP/platforms" --product ProtoValidate \
+              --triple "arm64-apple-${platform%%:*}" --sdk "$(xcrun --sdk "${platform#*:}" --show-sdk-path)"
+          done
+
       # The simulator needs Xcode, which the active developer directory need not be, so the newest
       # one installed is used, with the newest iOS runtime's first iPhone. The tests read their
       # fixtures from the checkout by path, which the simulator can reach.
