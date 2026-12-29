@@ -12,7 +12,7 @@
 > pre-1.0: the API may change between minor versions
 
 ```swift
-.package(url: "https://trev.zip/llc/protovalidate-swift", from: "0.1.2")
+.package(url: "https://trev.zip/llc/protovalidate-swift", from: "0.1.3")
 ```
 
 ```swift
