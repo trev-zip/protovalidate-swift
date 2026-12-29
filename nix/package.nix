@@ -30,7 +30,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   swiftpmDeps = fetchSwiftPMDeps {
     inherit (finalAttrs) pname version src;
-    hash = "sha256-9YFGZeFqwc8wkjI7wnOo3qdIaZ0ELKm5LrD2uUFWnUE=";
+    hash = "sha256-EFwm9GeX4pCOTLN3Vet7S5hxqJkKG0pyFv7x2hbSZj4=";
   };
 
   # So that swiftpmFlags reaches the SwiftPM hook as an array.
