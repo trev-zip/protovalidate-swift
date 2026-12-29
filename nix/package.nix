@@ -10,7 +10,7 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "protovalidate-swift";
-  version = "0.1.1";
+  version = "0.1.2";
 
   src = lib.fileset.toSource {
     root = ../.;
